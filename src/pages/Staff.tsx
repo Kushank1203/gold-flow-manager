@@ -27,7 +27,10 @@ const Staff = () => {
   const { data: staff = [], isLoading, error } = useQuery({
     queryKey: ['staff'],
     queryFn: fetchStaff,
-    onError: (error) => {
+    onSuccess: () => {
+      // Optional: Handle success if needed
+    },
+    onError: (error: Error) => {
       toast.error("Failed to load staff data. Server might be offline.");
       console.error("Error fetching staff:", error);
     }
