@@ -6,27 +6,49 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { UserPlus, Pencil, Trash2 } from 'lucide-react';
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger } from '@/components/ui/drawer';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { StaffForm } from '@/components/Staff/StaffForm';
+import { toast } from "sonner";
 
-// This would be fetched from your Flask API
+// This fetches data from your Flask API
 const fetchStaff = async () => {
-  // For now, return mock data
-  // Later this would be: return await fetch('http://localhost:5000/api/staff').then(res => res.json())
-  return [
-    { id: 1, name: "Rajesh Kumar", position: "Gold Smith", phone: "9876543210", joinDate: "2023-01-15" },
-    { id: 2, name: "Priya Sharma", position: "Polisher", phone: "8765432109", joinDate: "2023-02-20" },
-    { id: 3, name: "Amit Singh", position: "Setter", phone: "7654321098", joinDate: "2023-03-10" },
-  ];
+  const response = await fetch('http://localhost:5000/api/staff');
+  if (!response.ok) {
+    throw new Error('Network response was not ok');
+  }
+  return response.json();
 };
 
 const Staff = () => {
   const [isEditing, setIsEditing] = useState(false);
   const [selectedStaff, setSelectedStaff] = useState<any>(null);
+  const queryClient = useQueryClient();
   
-  const { data: staff = [], isLoading, error, refetch } = useQuery({
+  const { data: staff = [], isLoading, error } = useQuery({
     queryKey: ['staff'],
-    queryFn: fetchStaff
+    queryFn: fetchStaff,
+    onError: (error) => {
+      toast.error("Failed to load staff data. Server might be offline.");
+      console.error("Error fetching staff:", error);
+    }
+  });
+
+  const deleteStaffMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const response = await fetch(`http://localhost:5000/api/staff/${id}`, { method: 'DELETE' });
+      if (!response.ok) {
+        throw new Error('Failed to delete staff');
+      }
+      return id;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['staff'] });
+      toast.success("Staff member deleted successfully");
+    },
+    onError: (error) => {
+      toast.error("Error deleting staff member");
+      console.error("Delete error:", error);
+    }
   });
 
   const handleEdit = (staffMember: any) => {
@@ -40,16 +62,13 @@ const Staff = () => {
   };
 
   const handleDelete = async (id: number) => {
-    // This would call your Flask API to delete the staff member
-    // await fetch(`http://localhost:5000/api/staff/${id}`, { method: 'DELETE' });
-    console.log(`Delete staff with ID: ${id}`);
-    // After successful deletion, refetch the data
-    // refetch();
-    alert(`Staff with ID ${id} would be deleted (API not connected yet)`);
+    if (confirm('Are you sure you want to delete this staff member?')) {
+      deleteStaffMutation.mutate(id);
+    }
   };
 
   if (isLoading) return <MainLayout><p className="p-4">Loading staff data...</p></MainLayout>;
-  if (error) return <MainLayout><p className="p-4 text-red-500">Error loading staff data</p></MainLayout>;
+  if (error) return <MainLayout><p className="p-4 text-red-500">Error loading staff data. The server might be offline.</p></MainLayout>;
 
   return (
     <MainLayout>
@@ -75,7 +94,7 @@ const Staff = () => {
               initialData={selectedStaff} 
               isEditing={isEditing} 
               onSuccess={() => {
-                refetch();
+                queryClient.invalidateQueries({ queryKey: ['staff'] });
               }} 
             />
             <DrawerFooter>
@@ -134,7 +153,7 @@ const Staff = () => {
                             initialData={selectedStaff} 
                             isEditing={true} 
                             onSuccess={() => {
-                              refetch();
+                              queryClient.invalidateQueries({ queryKey: ['staff'] });
                             }} 
                           />
                           <DrawerFooter>

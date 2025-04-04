@@ -5,6 +5,22 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { DrawerClose } from "@/components/ui/drawer";
+import { toast } from "sonner";
+import { useMutation } from "@tanstack/react-query";
+import * as z from "zod";
+import { zodResolver } from "@hookform/resolvers/zod";
+
+// Create a schema for staff validation
+const staffSchema = z.object({
+  name: z.string().min(2, "Name must be at least 2 characters"),
+  position: z.string().min(2, "Position must be at least 2 characters"),
+  phone: z.string().min(6, "Phone number must be at least 6 characters"),
+  joinDate: z.string().refine((val) => !isNaN(Date.parse(val)), {
+    message: "Please enter a valid date",
+  })
+});
+
+type StaffFormData = z.infer<typeof staffSchema>;
 
 interface StaffFormProps {
   initialData?: {
@@ -19,7 +35,8 @@ interface StaffFormProps {
 }
 
 export function StaffForm({ initialData, isEditing, onSuccess }: StaffFormProps) {
-  const form = useForm({
+  const form = useForm<StaffFormData>({
+    resolver: zodResolver(staffSchema),
     defaultValues: {
       name: initialData?.name || '',
       position: initialData?.position || '',
@@ -28,31 +45,63 @@ export function StaffForm({ initialData, isEditing, onSuccess }: StaffFormProps)
     }
   });
 
-  const onSubmit = async (data: any) => {
-    try {
-      // This would connect to your Flask API
-      if (isEditing && initialData?.id) {
-        // Update existing staff member
-        // await fetch(`http://localhost:5000/api/staff/${initialData.id}`, {
-        //   method: 'PUT',
-        //   headers: { 'Content-Type': 'application/json' },
-        //   body: JSON.stringify(data)
-        // });
-        console.log('Updating staff:', data);
-      } else {
-        // Add new staff member
-        // await fetch('http://localhost:5000/api/staff', {
-        //   method: 'POST',
-        //   headers: { 'Content-Type': 'application/json' },
-        //   body: JSON.stringify(data)
-        // });
-        console.log('Creating staff:', data);
+  // Mutation for creating a new staff member
+  const createStaffMutation = useMutation({
+    mutationFn: async (data: StaffFormData) => {
+      const response = await fetch('http://localhost:5000/api/staff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      
+      if (!response.ok) {
+        throw new Error('Failed to create staff');
       }
       
+      return response.json();
+    },
+    onSuccess: () => {
+      toast.success("Staff member added successfully!");
       onSuccess();
-      alert(`Staff ${isEditing ? 'updated' : 'added'} successfully! (API not connected yet)`);
-    } catch (error) {
+    },
+    onError: (error) => {
+      toast.error("Failed to add staff member");
       console.error('Error saving staff:', error);
+    }
+  });
+
+  // Mutation for updating an existing staff member
+  const updateStaffMutation = useMutation({
+    mutationFn: async (data: StaffFormData) => {
+      if (!initialData?.id) throw new Error("Missing staff ID");
+      
+      const response = await fetch(`http://localhost:5000/api/staff/${initialData.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      
+      if (!response.ok) {
+        throw new Error('Failed to update staff');
+      }
+      
+      return response.json();
+    },
+    onSuccess: () => {
+      toast.success("Staff member updated successfully!");
+      onSuccess();
+    },
+    onError: (error) => {
+      toast.error("Failed to update staff member");
+      console.error('Error updating staff:', error);
+    }
+  });
+
+  const onSubmit = async (data: StaffFormData) => {
+    if (isEditing && initialData?.id) {
+      updateStaffMutation.mutate(data);
+    } else {
+      createStaffMutation.mutate(data);
     }
   };
 
@@ -116,8 +165,13 @@ export function StaffForm({ initialData, isEditing, onSuccess }: StaffFormProps)
         />
         
         <DrawerClose asChild>
-          <Button type="submit" className="w-full bg-gold hover:bg-gold/90">
-            {isEditing ? 'Update Staff' : 'Add Staff'}
+          <Button 
+            type="submit" 
+            className="w-full bg-gold hover:bg-gold/90"
+            disabled={createStaffMutation.isPending || updateStaffMutation.isPending}
+          >
+            {(createStaffMutation.isPending || updateStaffMutation.isPending) ? 'Processing...' : 
+             isEditing ? 'Update Staff' : 'Add Staff'}
           </Button>
         </DrawerClose>
       </form>
