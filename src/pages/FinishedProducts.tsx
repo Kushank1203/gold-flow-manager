@@ -7,7 +7,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArrowUpFromLine, Plus, Search, FileText } from 'lucide-react';
+import { ArrowUpFromLine, Plus, Search, Printer } from 'lucide-react';
+import { useToast } from "@/hooks/use-toast";
+import { printReceipt, generateFinishedProductReceipt, showReceiptPreview } from '@/utils/printUtils';
 
 const mockFinishedProducts = [
   { id: 1, name: 'Gold Ring 22K', weight: 8.5, unit: 'g', receivedDate: '2023-04-03', staff: 'Rohit Sharma' },
@@ -18,6 +20,102 @@ const mockFinishedProducts = [
 
 const FinishedProducts = () => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedStaff, setSelectedStaff] = useState('');
+  const [productType, setProductType] = useState('');
+  const [material, setMaterial] = useState('');
+  const [weight, setWeight] = useState('');
+  const [unit, setUnit] = useState('g');
+  const [description, setDescription] = useState('');
+  const [qualityNotes, setQualityNotes] = useState('');
+  const { toast } = useToast();
+  
+  // Function to handle receipt generation
+  const handleGenerateReceipt = () => {
+    // Validate inputs
+    if (!selectedStaff || !productType || !material || !weight) {
+      toast({
+        title: "Missing information",
+        description: "Please fill all required fields before generating a receipt.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    const staffName = selectedStaff === '1' ? 'Amit Kumar' : 
+                      selectedStaff === '2' ? 'Rohit Sharma' : 'Priya Singh';
+    
+    const productTypeName = productType === 'ring' ? 'Ring' : 
+                           productType === 'chain' ? 'Chain' : 
+                           productType === 'bracelet' ? 'Bracelet' : 'Pendant';
+    
+    const materialName = material === 'gold24k' ? 'Gold 24K' : 
+                        material === 'gold22k' ? 'Gold 22K' : 'Silver 999';
+    
+    // Prepare data for receipt
+    const receiptData = {
+      staff: staffName,
+      product: `${materialName} ${productTypeName}`,
+      material: materialName,
+      weight: parseFloat(weight),
+      unit: unit,
+      date: new Date().toISOString().split('T')[0],
+      notes: qualityNotes
+    };
+
+    // Generate receipt content
+    const receiptContent = generateFinishedProductReceipt(receiptData);
+    
+    // Show preview of the receipt (for development/testing)
+    showReceiptPreview(receiptContent);
+    
+    // Print the receipt
+    printReceipt('finished-product', receiptData)
+      .then(success => {
+        if (success) {
+          toast({
+            title: "Receipt printed",
+            description: "Finished product receipt has been sent to the printer.",
+          });
+        } else {
+          toast({
+            title: "Print failed",
+            description: "Failed to print receipt. Check printer connection.",
+            variant: "destructive"
+          });
+        }
+      });
+  };
+
+  // Function to handle product reception
+  const handleReceiveProduct = () => {
+    // Validate inputs
+    if (!selectedStaff || !productType || !material || !weight) {
+      toast({
+        title: "Missing information",
+        description: "Please fill all required fields before receiving product.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    // Here you would typically update your database
+    // For now, just show success message
+    toast({
+      title: "Product received",
+      description: "Finished product has been successfully received from staff.",
+    });
+
+    // Generate and print receipt
+    handleGenerateReceipt();
+
+    // Reset form
+    setSelectedStaff('');
+    setProductType('');
+    setMaterial('');
+    setWeight('');
+    setDescription('');
+    setQualityNotes('');
+  };
   
   return (
     <MainLayout>
@@ -114,7 +212,7 @@ const FinishedProducts = () => {
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="staff">Staff Member</Label>
-                      <Select>
+                      <Select value={selectedStaff} onValueChange={setSelectedStaff}>
                         <SelectTrigger id="staff">
                           <SelectValue placeholder="Select staff" />
                         </SelectTrigger>
@@ -128,7 +226,7 @@ const FinishedProducts = () => {
                     
                     <div className="space-y-2">
                       <Label htmlFor="productType">Product Type</Label>
-                      <Select>
+                      <Select value={productType} onValueChange={setProductType}>
                         <SelectTrigger id="productType">
                           <SelectValue placeholder="Select type" />
                         </SelectTrigger>
@@ -145,7 +243,7 @@ const FinishedProducts = () => {
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="material">Material</Label>
-                      <Select>
+                      <Select value={material} onValueChange={setMaterial}>
                         <SelectTrigger id="material">
                           <SelectValue placeholder="Select material" />
                         </SelectTrigger>
@@ -160,8 +258,14 @@ const FinishedProducts = () => {
                     <div className="space-y-2">
                       <Label htmlFor="weight">Weight</Label>
                       <div className="flex space-x-2">
-                        <Input id="weight" type="number" placeholder="0.0" />
-                        <Select defaultValue="g">
+                        <Input 
+                          id="weight" 
+                          type="number" 
+                          placeholder="0.0" 
+                          value={weight}
+                          onChange={(e) => setWeight(e.target.value)}
+                        />
+                        <Select value={unit} onValueChange={setUnit}>
                           <SelectTrigger className="w-20">
                             <SelectValue />
                           </SelectTrigger>
@@ -176,22 +280,36 @@ const FinishedProducts = () => {
                   
                   <div className="space-y-2">
                     <Label htmlFor="description">Product Description</Label>
-                    <Input id="description" placeholder="Brief description of the product" />
+                    <Input 
+                      id="description" 
+                      placeholder="Brief description of the product" 
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                    />
                   </div>
 
                   <div className="space-y-2">
                     <Label htmlFor="notes">Quality Notes</Label>
-                    <Input id="notes" placeholder="Any quality comments or issues" />
+                    <Input 
+                      id="notes" 
+                      placeholder="Any quality comments or issues" 
+                      value={qualityNotes}
+                      onChange={(e) => setQualityNotes(e.target.value)}
+                    />
                   </div>
                 </div>
               </CardContent>
               <CardFooter className="flex justify-between">
                 <Button variant="outline">Cancel</Button>
                 <div className="flex space-x-2">
-                  <Button variant="outline" className="gap-1">
-                    <FileText className="h-4 w-4" /> Generate Receipt
+                  <Button 
+                    variant="outline" 
+                    className="gap-1" 
+                    onClick={handleGenerateReceipt}
+                  >
+                    <Printer className="h-4 w-4" /> Generate Receipt
                   </Button>
-                  <Button>Receive Product</Button>
+                  <Button onClick={handleReceiveProduct}>Receive Product</Button>
                 </div>
               </CardFooter>
             </Card>

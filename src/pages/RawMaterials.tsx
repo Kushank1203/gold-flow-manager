@@ -7,7 +7,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArrowDownToLine, Plus, Search, FileText } from 'lucide-react';
+import { ArrowDownToLine, Plus, Search, FileText, Printer } from 'lucide-react';
+import { useToast } from "@/hooks/use-toast";
+import { printReceipt, generateRawMaterialsReceipt, showReceiptPreview } from '@/utils/printUtils';
 
 const mockRawMaterials = [
   { id: 1, name: 'Gold 24K', quantity: 120.5, unit: 'g', purchaseDate: '2023-04-01' },
@@ -18,6 +20,102 @@ const mockRawMaterials = [
 
 const RawMaterials = () => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedMaterial, setSelectedMaterial] = useState('');
+  const [selectedStaff, setSelectedStaff] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [unit, setUnit] = useState('g');
+  const [expectedReturn, setExpectedReturn] = useState('');
+  const [notes, setNotes] = useState('');
+  const { toast } = useToast();
+  
+  // Function to handle receipt generation
+  const handleGenerateReceipt = () => {
+    // Validate inputs
+    if (!selectedMaterial || !selectedStaff || !quantity) {
+      toast({
+        title: "Missing information",
+        description: "Please fill all required fields before generating a receipt.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    const materialObj = mockRawMaterials.find(m => m.id.toString() === selectedMaterial);
+    
+    if (!materialObj) {
+      toast({
+        title: "Material not found",
+        description: "Selected material not found in inventory.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    // Prepare data for receipt
+    const receiptData = {
+      staff: selectedStaff === '1' ? 'Amit Kumar' : 
+             selectedStaff === '2' ? 'Rohit Sharma' : 'Priya Singh',
+      material: materialObj.name,
+      quantity: parseFloat(quantity),
+      unit: unit,
+      date: new Date().toISOString().split('T')[0],
+      notes: notes
+    };
+
+    // Generate receipt content
+    const receiptContent = generateRawMaterialsReceipt(receiptData);
+    
+    // Show preview of the receipt (for development/testing)
+    showReceiptPreview(receiptContent);
+    
+    // Print the receipt
+    printReceipt('raw-materials', receiptData)
+      .then(success => {
+        if (success) {
+          toast({
+            title: "Receipt printed",
+            description: "Raw material issue receipt has been sent to the printer.",
+          });
+        } else {
+          toast({
+            title: "Print failed",
+            description: "Failed to print receipt. Check printer connection.",
+            variant: "destructive"
+          });
+        }
+      });
+  };
+
+  // Function to handle material issue
+  const handleIssueMaterial = () => {
+    // Validate inputs
+    if (!selectedMaterial || !selectedStaff || !quantity) {
+      toast({
+        title: "Missing information",
+        description: "Please fill all required fields before issuing material.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    // Here you would typically update your database
+    // For now, just show success message
+
+    toast({
+      title: "Material issued",
+      description: "Raw material has been successfully issued to staff.",
+    });
+
+    // Generate and print receipt
+    handleGenerateReceipt();
+
+    // Reset form
+    setSelectedMaterial('');
+    setSelectedStaff('');
+    setQuantity('');
+    setExpectedReturn('');
+    setNotes('');
+  };
   
   return (
     <MainLayout>
@@ -111,7 +209,7 @@ const RawMaterials = () => {
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="material">Material</Label>
-                      <Select>
+                      <Select value={selectedMaterial} onValueChange={setSelectedMaterial}>
                         <SelectTrigger id="material">
                           <SelectValue placeholder="Select material" />
                         </SelectTrigger>
@@ -128,8 +226,14 @@ const RawMaterials = () => {
                     <div className="space-y-2">
                       <Label htmlFor="quantity">Quantity</Label>
                       <div className="flex space-x-2">
-                        <Input id="quantity" type="number" placeholder="0.0" />
-                        <Select defaultValue="g">
+                        <Input 
+                          id="quantity" 
+                          type="number" 
+                          placeholder="0.0" 
+                          value={quantity}
+                          onChange={(e) => setQuantity(e.target.value)}
+                        />
+                        <Select value={unit} onValueChange={setUnit}>
                           <SelectTrigger className="w-20">
                             <SelectValue />
                           </SelectTrigger>
@@ -145,7 +249,7 @@ const RawMaterials = () => {
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="staff">Staff Member</Label>
-                      <Select>
+                      <Select value={selectedStaff} onValueChange={setSelectedStaff}>
                         <SelectTrigger id="staff">
                           <SelectValue placeholder="Select staff" />
                         </SelectTrigger>
@@ -159,23 +263,37 @@ const RawMaterials = () => {
                     
                     <div className="space-y-2">
                       <Label htmlFor="expectedReturn">Expected Return Date</Label>
-                      <Input id="expectedReturn" type="date" />
+                      <Input 
+                        id="expectedReturn" 
+                        type="date" 
+                        value={expectedReturn}
+                        onChange={(e) => setExpectedReturn(e.target.value)}
+                      />
                     </div>
                   </div>
                   
                   <div className="space-y-2">
                     <Label htmlFor="notes">Notes</Label>
-                    <Input id="notes" placeholder="Add any special instructions or notes" />
+                    <Input 
+                      id="notes" 
+                      placeholder="Add any special instructions or notes" 
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                    />
                   </div>
                 </div>
               </CardContent>
               <CardFooter className="flex justify-between">
                 <Button variant="outline">Cancel</Button>
                 <div className="flex space-x-2">
-                  <Button variant="outline" className="gap-1">
-                    <FileText className="h-4 w-4" /> Generate Receipt
+                  <Button 
+                    variant="outline" 
+                    className="gap-1" 
+                    onClick={handleGenerateReceipt}
+                  >
+                    <Printer className="h-4 w-4" /> Generate Receipt
                   </Button>
-                  <Button>Issue Material</Button>
+                  <Button onClick={handleIssueMaterial}>Issue Material</Button>
                 </div>
               </CardFooter>
             </Card>

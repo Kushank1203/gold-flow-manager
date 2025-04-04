@@ -7,7 +7,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Search, ShoppingCart, FileText, Plus } from 'lucide-react';
+import { Search, ShoppingCart, Printer, Plus } from 'lucide-react';
+import { useToast } from "@/hooks/use-toast";
+import { printReceipt, generateSalesReceipt, showReceiptPreview } from '@/utils/printUtils';
 
 const mockFinishedProducts = [
   { id: 1, name: 'Gold Ring 22K', weight: 8.5, unit: 'g', receivedDate: '2023-04-03', staff: 'Rohit Sharma' },
@@ -24,6 +26,112 @@ const mockSales = [
 
 const Sales = () => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [customer, setCustomer] = useState('');
+  const [product, setProduct] = useState('');
+  const [price, setPrice] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('cash');
+  const [saleDate, setSaleDate] = useState(new Date().toISOString().split('T')[0]);
+  const [notes, setNotes] = useState('');
+  const { toast } = useToast();
+  
+  // Function to handle receipt generation
+  const handleGenerateReceipt = () => {
+    // Validate inputs
+    if (!customer || !product || !price) {
+      toast({
+        title: "Missing information",
+        description: "Please fill all required fields before generating a receipt.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    const productObj = mockFinishedProducts.find(p => p.id.toString() === product);
+    
+    if (!productObj) {
+      toast({
+        title: "Product not found",
+        description: "Selected product not found in inventory.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    const customerName = customer === '1' ? 'Rajesh Gupta' : 
+                         customer === '2' ? 'Sunita Verma' : 'Anil Shah';
+
+    // Calculate total price
+    const priceValue = parseFloat(price);
+    const total = priceValue * productObj.weight;
+    
+    // Prepare data for receipt
+    const receiptData = {
+      customer: customerName,
+      product: productObj.name,
+      weight: productObj.weight,
+      unit: productObj.unit,
+      rate: priceValue,
+      total: total,
+      date: saleDate,
+      paymentMethod: paymentMethod === 'cash' ? 'Cash' : 
+                     paymentMethod === 'upi' ? 'UPI' : 
+                     paymentMethod === 'card' ? 'Credit/Debit Card' : 'Bank Transfer'
+    };
+
+    // Generate receipt content
+    const receiptContent = generateSalesReceipt(receiptData);
+    
+    // Show preview of the receipt (for development/testing)
+    showReceiptPreview(receiptContent);
+    
+    // Print the receipt
+    printReceipt('sale', receiptData)
+      .then(success => {
+        if (success) {
+          toast({
+            title: "Receipt printed",
+            description: "Sale receipt has been sent to the printer.",
+          });
+        } else {
+          toast({
+            title: "Print failed",
+            description: "Failed to print receipt. Check printer connection.",
+            variant: "destructive"
+          });
+        }
+      });
+  };
+
+  // Function to handle sale completion
+  const handleCompleteSale = () => {
+    // Validate inputs
+    if (!customer || !product || !price) {
+      toast({
+        title: "Missing information",
+        description: "Please fill all required fields before completing the sale.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    // Here you would typically update your database
+    // For now, just show success message
+    toast({
+      title: "Sale completed",
+      description: "Product has been successfully sold to the customer.",
+    });
+
+    // Generate and print receipt
+    handleGenerateReceipt();
+
+    // Reset form
+    setCustomer('');
+    setProduct('');
+    setPrice('');
+    setPaymentMethod('cash');
+    setSaleDate(new Date().toISOString().split('T')[0]);
+    setNotes('');
+  };
   
   return (
     <MainLayout>
@@ -77,8 +185,17 @@ const Sales = () => {
                 <div className="grid gap-6">
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label htmlFor="customer">Customer Name</Label>
-                      <Input id="customer" placeholder="Enter customer name" />
+                      <Label htmlFor="customer">Customer</Label>
+                      <Select value={customer} onValueChange={setCustomer}>
+                        <SelectTrigger id="customer">
+                          <SelectValue placeholder="Select customer" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="1">Rajesh Gupta</SelectItem>
+                          <SelectItem value="2">Sunita Verma</SelectItem>
+                          <SelectItem value="3">Anil Shah</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
                     
                     <div className="space-y-2">
@@ -90,7 +207,7 @@ const Sales = () => {
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="product">Product</Label>
-                      <Select>
+                      <Select value={product} onValueChange={setProduct}>
                         <SelectTrigger id="product">
                           <SelectValue placeholder="Select product" />
                         </SelectTrigger>
@@ -106,14 +223,20 @@ const Sales = () => {
                     
                     <div className="space-y-2">
                       <Label htmlFor="price">Price (₹)</Label>
-                      <Input id="price" type="number" placeholder="0.00" />
+                      <Input 
+                        id="price" 
+                        type="number" 
+                        placeholder="0.00" 
+                        value={price}
+                        onChange={(e) => setPrice(e.target.value)}
+                      />
                     </div>
                   </div>
                   
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="paymentMethod">Payment Method</Label>
-                      <Select defaultValue="cash">
+                      <Select value={paymentMethod} onValueChange={setPaymentMethod}>
                         <SelectTrigger id="paymentMethod">
                           <SelectValue />
                         </SelectTrigger>
@@ -128,23 +251,40 @@ const Sales = () => {
                     
                     <div className="space-y-2">
                       <Label htmlFor="date">Sale Date</Label>
-                      <Input id="date" type="date" defaultValue={new Date().toISOString().split('T')[0]} />
+                      <Input 
+                        id="date" 
+                        type="date" 
+                        value={saleDate}
+                        onChange={(e) => setSaleDate(e.target.value)} 
+                      />
                     </div>
                   </div>
                   
                   <div className="space-y-2">
                     <Label htmlFor="notes">Additional Notes</Label>
-                    <Input id="notes" placeholder="Any special notes about the sale" />
+                    <Input 
+                      id="notes" 
+                      placeholder="Any special notes about the sale" 
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                    />
                   </div>
                 </div>
               </CardContent>
               <CardFooter className="flex justify-between">
                 <Button variant="outline">Cancel</Button>
                 <div className="flex space-x-2">
-                  <Button variant="outline" className="gap-1">
-                    <FileText className="h-4 w-4" /> Generate Receipt
+                  <Button 
+                    variant="outline" 
+                    className="gap-1"
+                    onClick={handleGenerateReceipt}
+                  >
+                    <Printer className="h-4 w-4" /> Generate Receipt
                   </Button>
-                  <Button className="gap-1">
+                  <Button 
+                    className="gap-1"
+                    onClick={handleCompleteSale}
+                  >
                     <ShoppingCart className="h-4 w-4" /> Complete Sale
                   </Button>
                 </div>
@@ -178,9 +318,28 @@ const Sales = () => {
                           <td className="px-4 py-3 text-sm">₹{sale.amount.toLocaleString()}</td>
                           <td className="px-4 py-3 text-sm">{sale.customer}</td>
                           <td className="px-4 py-3 text-right">
-                            <Button variant="ghost" size="sm" className="h-8 gap-1">
-                              <FileText className="h-4 w-4" />
-                              View
+                            <Button 
+                              variant="ghost" 
+                              size="sm" 
+                              className="h-8 gap-1"
+                              onClick={() => {
+                                // Sample receipt regeneration
+                                const receiptData = {
+                                  customer: sale.customer,
+                                  product: sale.product,
+                                  weight: sale.id * 5, // Just for demo
+                                  unit: 'g',
+                                  rate: sale.amount / (sale.id * 5),
+                                  total: sale.amount,
+                                  date: sale.date,
+                                  paymentMethod: 'Cash'
+                                };
+                                const receiptContent = generateSalesReceipt(receiptData);
+                                showReceiptPreview(receiptContent);
+                              }}
+                            >
+                              <Printer className="h-4 w-4" />
+                              Print
                             </Button>
                           </td>
                         </tr>
