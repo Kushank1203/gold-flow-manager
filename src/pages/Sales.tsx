@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -8,52 +8,119 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Search, ShoppingCart, Printer, Plus } from 'lucide-react';
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { printReceipt, generateSalesReceipt, showReceiptPreview } from '@/utils/printUtils';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
-const mockFinishedProducts = [
-  { id: 1, name: 'Gold Ring 22K', weight: 8.5, unit: 'g', receivedDate: '2023-04-03', staff: 'Rohit Sharma' },
-  { id: 2, name: 'Gold Chain 22K', weight: 12.3, unit: 'g', receivedDate: '2023-04-02', staff: 'Amit Kumar' },
-  { id: 3, name: 'Gold Bracelet 22K', weight: 18.7, unit: 'g', receivedDate: '2023-04-01', staff: 'Priya Singh' },
-  { id: 4, name: 'Silver Pendant', weight: 15.0, unit: 'g', receivedDate: '2023-03-30', staff: 'Rohit Sharma' },
-];
+// API functions
+const fetchFinishedProducts = async () => {
+  try {
+    const response = await fetch('http://localhost:5000/api/finished-products');
+    if (!response.ok) throw new Error('Network response was not ok');
+    return response.json();
+  } catch (error) {
+    console.error('Error fetching products:', error);
+    return [];
+  }
+};
 
-const mockSales = [
-  { id: 1, date: '2023-04-03', product: 'Gold Chain 22K', amount: 45800, customer: 'Rajesh Gupta', status: 'Completed' },
-  { id: 2, date: '2023-04-02', product: 'Gold Ring 22K (Diamond)', amount: 28500, customer: 'Sunita Verma', status: 'Completed' },
-  { id: 3, date: '2023-04-01', product: 'Silver Bracelet Set', amount: 12000, customer: 'Anil Shah', status: 'Completed' },
-];
+const fetchSales = async () => {
+  try {
+    const response = await fetch('http://localhost:5000/api/sales');
+    if (!response.ok) throw new Error('Network response was not ok');
+    return response.json();
+  } catch (error) {
+    console.error('Error fetching sales:', error);
+    return [];
+  }
+};
 
 const Sales = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [customer, setCustomer] = useState('');
   const [product, setProduct] = useState('');
   const [price, setPrice] = useState('');
+  const [weight, setWeight] = useState(''); // Add weight state
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [saleDate, setSaleDate] = useState(new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState('');
-  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  
+  // Fetch finished products
+  const { 
+    data: finishedProducts = [], 
+    isLoading: productsLoading 
+  } = useQuery({
+    queryKey: ['finishedProducts'],
+    queryFn: fetchFinishedProducts
+  });
+  
+  // Fetch sales
+  const { 
+    data: sales = [], 
+    isLoading: salesLoading 
+  } = useQuery({
+    queryKey: ['sales'],
+    queryFn: fetchSales
+  });
+  
+  // Add sale mutation
+  const addSaleMutation = useMutation({
+    mutationFn: async (saleData) => {
+      const response = await fetch('http://localhost:5000/api/sales', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(saleData),
+      });
+      
+      if (!response.ok) {
+        throw new Error('Failed to add sale');
+      }
+      
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sales'] });
+      toast("Sale added successfully!");
+      
+      // Reset form
+      setCustomer('');
+      setProduct('');
+      setPrice('');
+      setWeight('');
+      setPaymentMethod('cash');
+      setSaleDate(new Date().toISOString().split('T')[0]);
+      setNotes('');
+    },
+    onError: (error) => {
+      toast.error(`Error adding sale: ${error.message}`);
+    }
+  });
+  
+  // Find selected product for weight auto-fill
+  useEffect(() => {
+    if (product) {
+      const selectedProduct = finishedProducts.find(p => p.id.toString() === product);
+      if (selectedProduct) {
+        setWeight(selectedProduct.weight.toString());
+      }
+    }
+  }, [product, finishedProducts]);
   
   // Function to handle receipt generation
   const handleGenerateReceipt = () => {
     // Validate inputs
-    if (!customer || !product || !price) {
-      toast({
-        title: "Missing information",
-        description: "Please fill all required fields before generating a receipt.",
-        variant: "destructive"
-      });
+    if (!customer || !product || !price || !weight) {
+      toast("Please fill all required fields before generating a receipt.");
       return;
     }
 
-    const productObj = mockFinishedProducts.find(p => p.id.toString() === product);
+    const productObj = finishedProducts.find(p => p.id.toString() === product);
     
     if (!productObj) {
-      toast({
-        title: "Product not found",
-        description: "Selected product not found in inventory.",
-        variant: "destructive"
-      });
+      toast("Selected product not found in inventory.");
       return;
     }
 
@@ -62,13 +129,14 @@ const Sales = () => {
 
     // Calculate total price
     const priceValue = parseFloat(price);
-    const total = priceValue * productObj.weight;
+    const weightValue = parseFloat(weight);
+    const total = priceValue * weightValue;
     
     // Prepare data for receipt
     const receiptData = {
       customer: customerName,
       product: productObj.name,
-      weight: productObj.weight,
+      weight: weightValue,
       unit: productObj.unit,
       rate: priceValue,
       total: total,
@@ -81,23 +149,16 @@ const Sales = () => {
     // Generate receipt content
     const receiptContent = generateSalesReceipt(receiptData);
     
-    // Show preview of the receipt (for development/testing)
+    // Show preview of the receipt
     showReceiptPreview(receiptContent);
     
     // Print the receipt
     printReceipt('sale', receiptData)
       .then(success => {
         if (success) {
-          toast({
-            title: "Receipt printed",
-            description: "Sale receipt has been sent to the printer.",
-          });
+          toast("Receipt has been sent to the printer.");
         } else {
-          toast({
-            title: "Print failed",
-            description: "Failed to print receipt. Check printer connection.",
-            variant: "destructive"
-          });
+          toast("Failed to print receipt. Check printer connection.");
         }
       });
   };
@@ -105,32 +166,28 @@ const Sales = () => {
   // Function to handle sale completion
   const handleCompleteSale = () => {
     // Validate inputs
-    if (!customer || !product || !price) {
-      toast({
-        title: "Missing information",
-        description: "Please fill all required fields before completing the sale.",
-        variant: "destructive"
-      });
+    if (!customer || !product || !price || !weight) {
+      toast("Please fill all required fields before completing the sale.");
       return;
     }
 
-    // Here you would typically update your database
-    // For now, just show success message
-    toast({
-      title: "Sale completed",
-      description: "Product has been successfully sold to the customer.",
-    });
+    // Prepare sale data for API
+    const saleData = {
+      date: saleDate,
+      customer: customer === '1' ? 'Rajesh Gupta' : 
+               customer === '2' ? 'Sunita Verma' : 'Anil Shah',
+      productId: parseInt(product),
+      amount: parseFloat(price) * parseFloat(weight),
+      weight: parseFloat(weight),
+      paymentMethod: paymentMethod,
+      notes: notes
+    };
+
+    // Submit to API using mutation
+    addSaleMutation.mutate(saleData);
 
     // Generate and print receipt
     handleGenerateReceipt();
-
-    // Reset form
-    setCustomer('');
-    setProduct('');
-    setPrice('');
-    setPaymentMethod('cash');
-    setSaleDate(new Date().toISOString().split('T')[0]);
-    setNotes('');
   };
   
   return (
@@ -212,23 +269,51 @@ const Sales = () => {
                           <SelectValue placeholder="Select product" />
                         </SelectTrigger>
                         <SelectContent>
-                          {mockFinishedProducts.map((product) => (
-                            <SelectItem key={product.id} value={product.id.toString()}>
-                              {product.name} ({product.weight}{product.unit})
-                            </SelectItem>
-                          ))}
+                          {productsLoading ? (
+                            <SelectItem value="loading">Loading...</SelectItem>
+                          ) : (
+                            finishedProducts.map((product) => (
+                              <SelectItem key={product.id} value={product.id.toString()}>
+                                {product.name} ({product.weight}{product.unit})
+                              </SelectItem>
+                            ))
+                          )}
                         </SelectContent>
                       </Select>
                     </div>
                     
                     <div className="space-y-2">
-                      <Label htmlFor="price">Price (₹)</Label>
+                      <Label htmlFor="weight">Weight (g)</Label>
+                      <Input 
+                        id="weight" 
+                        type="number" 
+                        placeholder="0.00" 
+                        value={weight}
+                        onChange={(e) => setWeight(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="price">Price per unit (₹)</Label>
                       <Input 
                         id="price" 
                         type="number" 
                         placeholder="0.00" 
                         value={price}
                         onChange={(e) => setPrice(e.target.value)}
+                      />
+                    </div>
+                    
+                    <div className="space-y-2">
+                      <Label htmlFor="totalAmount">Total Amount (₹)</Label>
+                      <Input 
+                        id="totalAmount" 
+                        type="number" 
+                        value={price && weight ? (parseFloat(price) * parseFloat(weight)).toFixed(2) : ''}
+                        readOnly
+                        className="bg-gray-50"
                       />
                     </div>
                   </div>
@@ -305,45 +390,57 @@ const Sales = () => {
                       <tr className="bg-muted/50">
                         <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Date</th>
                         <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Product</th>
+                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Weight</th>
                         <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Amount</th>
                         <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Customer</th>
                         <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Receipt</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border bg-background">
-                      {mockSales.map((sale) => (
-                        <tr key={sale.id}>
-                          <td className="px-4 py-3 text-sm">{sale.date}</td>
-                          <td className="px-4 py-3 text-sm">{sale.product}</td>
-                          <td className="px-4 py-3 text-sm">₹{sale.amount.toLocaleString()}</td>
-                          <td className="px-4 py-3 text-sm">{sale.customer}</td>
-                          <td className="px-4 py-3 text-right">
-                            <Button 
-                              variant="ghost" 
-                              size="sm" 
-                              className="h-8 gap-1"
-                              onClick={() => {
-                                // Sample receipt regeneration
-                                const receiptData = {
-                                  customer: sale.customer,
-                                  product: sale.product,
-                                  weight: sale.id * 5, // Just for demo
-                                  unit: 'g',
-                                  rate: sale.amount / (sale.id * 5),
-                                  total: sale.amount,
-                                  date: sale.date,
-                                  paymentMethod: 'Cash'
-                                };
-                                const receiptContent = generateSalesReceipt(receiptData);
-                                showReceiptPreview(receiptContent);
-                              }}
-                            >
-                              <Printer className="h-4 w-4" />
-                              Print
-                            </Button>
-                          </td>
+                      {salesLoading ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-3 text-center text-sm">Loading sales data...</td>
                         </tr>
-                      ))}
+                      ) : sales.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-3 text-center text-sm">No sales records found.</td>
+                        </tr>
+                      ) : (
+                        sales.map((sale) => (
+                          <tr key={sale.id}>
+                            <td className="px-4 py-3 text-sm">{new Date(sale.date).toLocaleDateString()}</td>
+                            <td className="px-4 py-3 text-sm">{sale.product}</td>
+                            <td className="px-4 py-3 text-sm">{sale.weight.toFixed(2)}g</td>
+                            <td className="px-4 py-3 text-sm">₹{sale.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                            <td className="px-4 py-3 text-sm">{sale.customer}</td>
+                            <td className="px-4 py-3 text-right">
+                              <Button 
+                                variant="ghost" 
+                                size="sm" 
+                                className="h-8 gap-1"
+                                onClick={() => {
+                                  // Generate receipt for existing sale
+                                  const receiptData = {
+                                    customer: sale.customer,
+                                    product: sale.product,
+                                    weight: sale.weight,
+                                    unit: 'g', // Default unit
+                                    rate: sale.amount / sale.weight,
+                                    total: sale.amount,
+                                    date: sale.date,
+                                    paymentMethod: sale.paymentMethod
+                                  };
+                                  const receiptContent = generateSalesReceipt(receiptData);
+                                  showReceiptPreview(receiptContent);
+                                }}
+                              >
+                                <Printer className="h-4 w-4" />
+                                Print
+                              </Button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
