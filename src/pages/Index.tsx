@@ -1,7 +1,7 @@
 
 import React from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
-import { ArrowDownToLine, ArrowUpFromLine, Home as HomeIcon, ShoppingCart, ScrollText, Users } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, Home as HomeIcon, ShoppingCart, Users } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Link } from 'react-router-dom';
@@ -37,12 +37,6 @@ const Index = () => {
       description: "Manage your factory staff - add new employees, update details, or remove staff members.",
       icon: <Users size={36} className="text-amber-500" />,
       link: "/staff"
-    },
-    {
-      title: "Receipt Generator",
-      description: "Generate and print various types of receipts for your business transactions.",
-      icon: <ScrollText size={36} className="text-amber-500" />,
-      link: "/receipts"
     },
     {
       title: "Customers",

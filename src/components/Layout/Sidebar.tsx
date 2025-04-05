@@ -7,7 +7,6 @@ import {
   ArrowDownToLine, 
   ArrowUpFromLine, 
   ShoppingCart,
-  ScrollText,
   Settings,
   Users
 } from 'lucide-react';
@@ -47,7 +46,7 @@ export function Sidebar() {
     {
       icon: <LayoutDashboard />,
       label: "Dashboard",
-      href: "/",
+      href: "/dashboard",
     },
     {
       icon: <ArrowDownToLine />,
@@ -65,14 +64,14 @@ export function Sidebar() {
       href: "/sales",
     },
     {
-      icon: <ScrollText />,
-      label: "Receipts",
-      href: "/receipts",
-    },
-    {
       icon: <Users />,
       label: "Staff",
       href: "/staff",
+    },
+    {
+      icon: <Users />,
+      label: "Customers",
+      href: "/customers",
     },
     {
       icon: <Settings />,
