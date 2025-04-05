@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -7,16 +7,36 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArrowUpFromLine, Plus, Search, Printer } from 'lucide-react';
+import { ArrowUpFromLine, Plus, Search, Printer, Loader2 } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
-import { printReceipt, generateFinishedProductReceipt, showReceiptPreview } from '@/utils/printUtils';
+import { printReceipt, generateFinishedProductReceipt } from '@/utils/printUtils';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
-const mockFinishedProducts = [
-  { id: 1, name: 'Gold Ring 22K', weight: 8.5, unit: 'g', receivedDate: '2023-04-03', staff: 'Rohit Sharma' },
-  { id: 2, name: 'Gold Chain 22K', weight: 12.3, unit: 'g', receivedDate: '2023-04-02', staff: 'Amit Kumar' },
-  { id: 3, name: 'Gold Bracelet 22K', weight: 18.7, unit: 'g', receivedDate: '2023-04-01', staff: 'Priya Singh' },
-  { id: 4, name: 'Silver Pendant', weight: 15.0, unit: 'g', receivedDate: '2023-03-30', staff: 'Rohit Sharma' },
-];
+// API functions
+const fetchFinishedProducts = async () => {
+  const response = await fetch('http://localhost:5000/api/finished-products');
+  if (!response.ok) throw new Error('Failed to fetch finished products');
+  return response.json();
+};
+
+const fetchStaff = async () => {
+  const response = await fetch('http://localhost:5000/api/staff');
+  if (!response.ok) throw new Error('Failed to fetch staff');
+  return response.json();
+};
+
+const addFinishedProduct = async (productData: any) => {
+  const response = await fetch('http://localhost:5000/api/finished-products', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(productData),
+  });
+  
+  if (!response.ok) throw new Error('Failed to add finished product');
+  return response.json();
+};
 
 const FinishedProducts = () => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -28,7 +48,59 @@ const FinishedProducts = () => {
   const [description, setDescription] = useState('');
   const [qualityNotes, setQualityNotes] = useState('');
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   
+  // Queries
+  const { 
+    data: products = [], 
+    isLoading: productsLoading, 
+    error: productsError 
+  } = useQuery({
+    queryKey: ['finishedProducts'],
+    queryFn: fetchFinishedProducts
+  });
+  
+  const { 
+    data: staff = [], 
+    isLoading: staffLoading, 
+    error: staffError 
+  } = useQuery({
+    queryKey: ['staff'],
+    queryFn: fetchStaff
+  });
+
+  // Filter products based on search term
+  const filteredProducts = searchTerm 
+    ? products.filter((product: any) => 
+        product.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
+        (product.staff_name && product.staff_name.toLowerCase().includes(searchTerm.toLowerCase()))
+      )
+    : products;
+
+  // Add Product Mutation
+  const addProductMutation = useMutation({
+    mutationFn: addFinishedProduct,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['finishedProducts'] });
+      toast({
+        title: "Product added",
+        description: "Finished product has been successfully added to inventory.",
+      });
+      // Reset form
+      setProductType('');
+      setMaterial('');
+      setWeight('');
+      setDescription('');
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error adding product",
+        description: error.message || "Failed to add product. Please try again.",
+        variant: "destructive"
+      });
+    }
+  });
+
   // Function to handle receipt generation
   const handleGenerateReceipt = () => {
     // Validate inputs
@@ -41,19 +113,27 @@ const FinishedProducts = () => {
       return;
     }
 
-    const staffName = selectedStaff === '1' ? 'Amit Kumar' : 
-                      selectedStaff === '2' ? 'Rohit Sharma' : 'Priya Singh';
+    const staffObj = staff.find((s: any) => s.id.toString() === selectedStaff);
+    
+    if (!staffObj) {
+      toast({
+        title: "Staff not found",
+        description: "Selected staff could not be found.",
+        variant: "destructive"
+      });
+      return;
+    }
+    
+    const materialName = material === 'gold24k' ? 'Gold 24K' : 
+                        material === 'gold22k' ? 'Gold 22K' : 'Silver 999';
     
     const productTypeName = productType === 'ring' ? 'Ring' : 
                            productType === 'chain' ? 'Chain' : 
                            productType === 'bracelet' ? 'Bracelet' : 'Pendant';
     
-    const materialName = material === 'gold24k' ? 'Gold 24K' : 
-                        material === 'gold22k' ? 'Gold 22K' : 'Silver 999';
-    
     // Prepare data for receipt
     const receiptData = {
-      staff: staffName,
+      staff: staffObj.name,
       product: `${materialName} ${productTypeName}`,
       material: materialName,
       weight: parseFloat(weight),
@@ -64,9 +144,6 @@ const FinishedProducts = () => {
 
     // Generate receipt content
     const receiptContent = generateFinishedProductReceipt(receiptData);
-    
-    // Show preview of the receipt (for development/testing)
-    showReceiptPreview(receiptContent);
     
     // Print the receipt
     printReceipt('finished-product', receiptData)
@@ -98,13 +175,36 @@ const FinishedProducts = () => {
       return;
     }
 
-    // Here you would typically update your database
-    // For now, just show success message
-    toast({
-      title: "Product received",
-      description: "Finished product has been successfully received from staff.",
-    });
+    const staffObj = staff.find((s: any) => s.id.toString() === selectedStaff);
+    
+    if (!staffObj) {
+      toast({
+        title: "Staff not found",
+        description: "Selected staff could not be found.",
+        variant: "destructive"
+      });
+      return;
+    }
+    
+    const materialName = material === 'gold24k' ? 'Gold 24K' : 
+                        material === 'gold22k' ? 'Gold 22K' : 'Silver 999';
+    
+    const productTypeName = productType === 'ring' ? 'Ring' : 
+                           productType === 'chain' ? 'Chain' : 
+                           productType === 'bracelet' ? 'Bracelet' : 'Pendant';
+    
+    // Create the product data
+    const productData = {
+      name: `${materialName} ${productTypeName}`,
+      weight: parseFloat(weight),
+      unit: unit,
+      receivedDate: new Date().toISOString().split('T')[0],
+      staffId: parseInt(selectedStaff)
+    };
 
+    // Add product to database
+    addProductMutation.mutate(productData);
+    
     // Generate and print receipt
     handleGenerateReceipt();
 
@@ -116,6 +216,14 @@ const FinishedProducts = () => {
     setDescription('');
     setQualityNotes('');
   };
+
+  // Function to handle add product button
+  const handleAddProduct = () => {
+    // Open the receive tab
+    document.querySelector('[data-state="inactive"][value="receive"]')?.dispatchEvent(
+      new MouseEvent('click', { bubbles: true })
+    );
+  };
   
   return (
     <MainLayout>
@@ -125,7 +233,7 @@ const FinishedProducts = () => {
             <h1 className="text-3xl font-bold tracking-tight">Finished Products</h1>
             <p className="text-muted-foreground">Track completed items and manage product inventory.</p>
           </div>
-          <Button className="gap-2">
+          <Button className="gap-2" onClick={handleAddProduct}>
             <Plus className="h-4 w-4" /> 
             Add Product
           </Button>
@@ -169,34 +277,48 @@ const FinishedProducts = () => {
                 <CardDescription>Currently available finished products.</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="rounded-md border">
-                  <table className="min-w-full divide-y divide-border">
-                    <thead>
-                      <tr className="bg-muted/50">
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Product</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Weight</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Received Date</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff</th>
-                        <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border bg-background">
-                      {mockFinishedProducts.map((product) => (
-                        <tr key={product.id}>
-                          <td className="px-4 py-3 text-sm">{product.name}</td>
-                          <td className="px-4 py-3 text-sm">{product.weight} {product.unit}</td>
-                          <td className="px-4 py-3 text-sm">{product.receivedDate}</td>
-                          <td className="px-4 py-3 text-sm">{product.staff}</td>
-                          <td className="px-4 py-3 text-right">
-                            <Button variant="ghost" size="sm" className="h-8 gap-1">
-                              View Details
-                            </Button>
-                          </td>
+                {productsLoading ? (
+                  <div className="flex items-center justify-center py-8">
+                    <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                  </div>
+                ) : productsError ? (
+                  <div className="py-8 text-center text-red-500">
+                    Error loading products. Please try again.
+                  </div>
+                ) : filteredProducts.length === 0 ? (
+                  <div className="py-8 text-center text-muted-foreground">
+                    No products found. Add products by clicking the "Add Product" button.
+                  </div>
+                ) : (
+                  <div className="rounded-md border">
+                    <table className="min-w-full divide-y divide-border">
+                      <thead>
+                        <tr className="bg-muted/50">
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Product</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Weight</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Received Date</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff</th>
+                          <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Action</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-border bg-background">
+                        {filteredProducts.map((product: any) => (
+                          <tr key={product.id}>
+                            <td className="px-4 py-3 text-sm">{product.name}</td>
+                            <td className="px-4 py-3 text-sm">{product.weight} {product.unit}</td>
+                            <td className="px-4 py-3 text-sm">{new Date(product.received_date).toLocaleDateString()}</td>
+                            <td className="px-4 py-3 text-sm">{product.staff_name || "Unknown"}</td>
+                            <td className="px-4 py-3 text-right">
+                              <Button variant="ghost" size="sm" className="h-8 gap-1">
+                                View Details
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
@@ -217,9 +339,19 @@ const FinishedProducts = () => {
                           <SelectValue placeholder="Select staff" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="1">Amit Kumar</SelectItem>
-                          <SelectItem value="2">Rohit Sharma</SelectItem>
-                          <SelectItem value="3">Priya Singh</SelectItem>
+                          {staffLoading ? (
+                            <SelectItem value="loading">Loading...</SelectItem>
+                          ) : staffError ? (
+                            <SelectItem value="error">Error loading staff</SelectItem>
+                          ) : staff.length === 0 ? (
+                            <SelectItem value="none">No staff available</SelectItem>
+                          ) : (
+                            staff.map((s: any) => (
+                              <SelectItem key={s.id} value={s.id.toString()}>
+                                {s.name}
+                              </SelectItem>
+                            ))
+                          )}
                         </SelectContent>
                       </Select>
                     </div>
@@ -306,10 +438,23 @@ const FinishedProducts = () => {
                     variant="outline" 
                     className="gap-1" 
                     onClick={handleGenerateReceipt}
+                    disabled={addProductMutation.isPending}
                   >
                     <Printer className="h-4 w-4" /> Generate Receipt
                   </Button>
-                  <Button onClick={handleReceiveProduct}>Receive Product</Button>
+                  <Button 
+                    onClick={handleReceiveProduct}
+                    disabled={addProductMutation.isPending}
+                  >
+                    {addProductMutation.isPending ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Processing...
+                      </>
+                    ) : (
+                      <>Receive Product</>
+                    )}
+                  </Button>
                 </div>
               </CardFooter>
             </Card>
@@ -322,43 +467,48 @@ const FinishedProducts = () => {
                 <CardDescription>Record of all products received from staff.</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="rounded-md border">
-                  <table className="min-w-full divide-y divide-border">
-                    <thead>
-                      <tr className="bg-muted/50">
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Date</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Product</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Weight</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff</th>
-                        <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border bg-background">
-                      <tr>
-                        <td className="px-4 py-3 text-sm">2023-04-03</td>
-                        <td className="px-4 py-3 text-sm">Gold Ring 22K</td>
-                        <td className="px-4 py-3 text-sm">8.5 g</td>
-                        <td className="px-4 py-3 text-sm">Rohit Sharma</td>
-                        <td className="px-4 py-3 text-sm text-right">
-                          <span className="inline-flex items-center rounded-full px-2 py-1 text-xs font-medium bg-green-100 text-green-800">
-                            In Stock
-                          </span>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="px-4 py-3 text-sm">2023-04-02</td>
-                        <td className="px-4 py-3 text-sm">Gold Chain 22K</td>
-                        <td className="px-4 py-3 text-sm">12.3 g</td>
-                        <td className="px-4 py-3 text-sm">Amit Kumar</td>
-                        <td className="px-4 py-3 text-sm text-right">
-                          <span className="inline-flex items-center rounded-full px-2 py-1 text-xs font-medium bg-blue-100 text-blue-800">
-                            Sold
-                          </span>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+                {productsLoading ? (
+                  <div className="flex items-center justify-center py-8">
+                    <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                  </div>
+                ) : productsError ? (
+                  <div className="py-8 text-center text-red-500">
+                    Error loading history. Please try again.
+                  </div>
+                ) : filteredProducts.length === 0 ? (
+                  <div className="py-8 text-center text-muted-foreground">
+                    No history found.
+                  </div>
+                ) : (
+                  <div className="rounded-md border">
+                    <table className="min-w-full divide-y divide-border">
+                      <thead>
+                        <tr className="bg-muted/50">
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Date</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Product</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Weight</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff</th>
+                          <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border bg-background">
+                        {filteredProducts.map((product: any) => (
+                          <tr key={product.id}>
+                            <td className="px-4 py-3 text-sm">{new Date(product.received_date).toLocaleDateString()}</td>
+                            <td className="px-4 py-3 text-sm">{product.name}</td>
+                            <td className="px-4 py-3 text-sm">{product.weight} {product.unit}</td>
+                            <td className="px-4 py-3 text-sm">{product.staff_name || "Unknown"}</td>
+                            <td className="px-4 py-3 text-sm text-right">
+                              <span className="inline-flex items-center rounded-full px-2 py-1 text-xs font-medium bg-green-100 text-green-800">
+                                In Stock
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>

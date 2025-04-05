@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -10,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { Calendar, Printer, Search } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { printReceipt, generateRawMaterialsReceipt, generateFinishedProductReceipt, generateSalesReceipt, showReceiptPreview } from '@/utils/printUtils';
+import { printReceipt, generateRawMaterialsReceipt, generateFinishedProductReceipt, generateSalesReceipt } from '@/utils/printUtils';
 
 // API functions
 const fetchSales = async () => {
@@ -59,7 +58,7 @@ const Receipts = () => {
   const [saleProduct, setSaleProduct] = useState('');
   const [saleWeight, setSaleWeight] = useState('');
   const [saleRate, setSaleRate] = useState('');
-  const [salePaymentMethod, setSalePaymentMethod] = useState('cash');
+  const [salePaymentMethod, setSalePaymentMethod] = useState('gold');
 
   // Queries
   const { data: sales = [], isLoading: salesLoading } = useQuery({
@@ -113,7 +112,6 @@ const Receipts = () => {
     };
     
     const receiptContent = generateRawMaterialsReceipt(receiptData);
-    showReceiptPreview(receiptContent);
     
     printReceipt('raw-materials', receiptData)
       .then(success => {
@@ -152,7 +150,6 @@ const Receipts = () => {
     };
     
     const receiptContent = generateFinishedProductReceipt(receiptData);
-    showReceiptPreview(receiptContent);
     
     printReceipt('finished-product', receiptData)
       .then(success => {
@@ -192,7 +189,6 @@ const Receipts = () => {
     };
     
     const receiptContent = generateSalesReceipt(receiptData);
-    showReceiptPreview(receiptContent);
     
     printReceipt('sale', receiptData)
       .then(success => {
@@ -214,11 +210,10 @@ const Receipts = () => {
       rate: sale.amount / sale.weight,
       total: sale.amount,
       date: sale.date,
-      paymentMethod: sale.payment_method
+      paymentMethod: sale.payment_method || 'gold'
     };
     
     const receiptContent = generateSalesReceipt(receiptData);
-    showReceiptPreview(receiptContent);
     
     printReceipt('sale', receiptData)
       .then(success => {
@@ -489,7 +484,7 @@ const Receipts = () => {
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="rate">Rate per unit (₹)</Label>
+                        <Label htmlFor="rate">Gold Rate (per g)</Label>
                         <Input 
                           id="rate" 
                           type="number" 
@@ -500,7 +495,7 @@ const Receipts = () => {
                     </div>
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-2">
-                        <Label htmlFor="total">Total Amount (₹)</Label>
+                        <Label htmlFor="total">Total Gold Due (g)</Label>
                         <Input 
                           id="total" 
                           value={saleWeight && saleRate ? (parseFloat(saleWeight) * parseFloat(saleRate)).toFixed(2) : ''}
@@ -515,6 +510,7 @@ const Receipts = () => {
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
+                            <SelectItem value="gold">Gold</SelectItem>
                             <SelectItem value="cash">Cash</SelectItem>
                             <SelectItem value="upi">UPI</SelectItem>
                             <SelectItem value="card">Credit/Debit Card</SelectItem>
@@ -602,7 +598,10 @@ const Receipts = () => {
                             <td className="px-4 py-3 text-sm">{sale.customer}</td>
                             <td className="px-4 py-3 text-sm">{sale.product_name}</td>
                             <td className="px-4 py-3 text-sm">
-                              ₹{sale.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                              {sale.payment_method === 'gold' 
+                                ? `${sale.amount.toFixed(2)}g Gold`
+                                : `₹${sale.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
+                              }
                             </td>
                             <td className="px-4 py-3 text-right">
                               <Button 

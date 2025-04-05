@@ -99,7 +99,7 @@ Authorized Signature: _______________
 export const generateFinishedProductReceipt = (data: {
   staff: string;
   product: string;
-  material: string;
+  material?: string;
   weight: number;
   unit: string;
   date: string;
@@ -119,7 +119,7 @@ Date & Time: ${dateTime}
 -------------------------------------------
 Staff: ${data.staff}
 Product: ${data.product}
-Material: ${data.material}
+${data.material ? `Material: ${data.material}` : ''}
 Weight: ${data.weight} ${data.unit}
 Received Date: ${data.date}
 ${data.notes ? `Quality Notes: ${data.notes}` : ''}
@@ -159,10 +159,10 @@ Date & Time: ${dateTime}
 Customer: ${data.customer}
 Product: ${data.product}
 Weight: ${data.weight} ${data.unit}
-Rate: ₹${data.rate.toFixed(2)}/${data.unit}
+Rate: ${data.rate.toFixed(2)}/${data.unit}
 -------------------------------------------
-Total Amount: ₹${data.total.toFixed(2)}
-Payment Method: ${data.paymentMethod || 'Cash'}
+Total Gold Due: ${data.total.toFixed(2)} ${data.unit}
+Payment Method: ${data.paymentMethod || 'Gold'}
 -------------------------------------------
 ${isCopy ? 'Customer Copy' : 'Office Copy'}
 
@@ -213,33 +213,15 @@ export const printReceipt = async (
 };
 
 // Function to show a print preview for both copies
-export const showReceiptPreview = (
-  type: 'raw-materials' | 'finished-product' | 'sale',
-  data: any
-): void => {
-  // Generate both original and copy receipts
-  let originalReceipt = '';
-  let copyReceipt = '';
-  
-  if (type === 'raw-materials') {
-    originalReceipt = generateRawMaterialsReceipt(data, false);
-    copyReceipt = generateRawMaterialsReceipt(data, true);
-  } else if (type === 'finished-product') {
-    originalReceipt = generateFinishedProductReceipt(data, false);
-    copyReceipt = generateFinishedProductReceipt(data, true);
-  } else if (type === 'sale') {
-    originalReceipt = generateSalesReceipt(data, false);
-    copyReceipt = generateSalesReceipt(data, true);
-  }
-  
-  // Create a new window with both receipt contents
-  const printWindow = window.open('', '_blank', 'width=800,height=600');
+export const showReceiptPreview = (receiptContent: string): void => {
+  // Create a new window with receipt content
+  const printWindow = window.open('', '_blank', 'width=400,height=600');
   
   if (printWindow) {
     printWindow.document.write(`
       <html>
         <head>
-          <title>Receipt Previews</title>
+          <title>Receipt Preview</title>
           <style>
             body {
               font-family: monospace;
@@ -247,22 +229,12 @@ export const showReceiptPreview = (
               white-space: pre;
               line-height: 1.2;
             }
-            .receipt-container {
-              display: flex;
-              gap: 20px;
-            }
             .receipt {
-              flex: 1;
               border: 1px solid #ccc;
               padding: 10px;
+              margin-bottom: 20px;
             }
             @media print {
-              .receipt-container {
-                display: block;
-              }
-              .receipt {
-                page-break-after: always;
-              }
               .print-buttons {
                 display: none;
               }
@@ -271,18 +243,11 @@ export const showReceiptPreview = (
         </head>
         <body>
           <div class="print-buttons">
-            <button onclick="window.print()">Print All Receipts</button>
+            <button onclick="window.print()">Print Receipt</button>
             <button onclick="window.close()">Close</button>
           </div>
-          <div class="receipt-container">
-            <div class="receipt">
-              <h3>Office Copy</h3>
-              ${originalReceipt}
-            </div>
-            <div class="receipt">
-              <h3>Customer/Staff Copy</h3>
-              ${copyReceipt}
-            </div>
+          <div class="receipt">
+            ${receiptContent}
           </div>
         </body>
       </html>
