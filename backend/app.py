@@ -1,7 +1,8 @@
 
 from flask import Flask, request, jsonify
 from flask_cors import CORS
-from flask_sqlalchemy import SQLAlchemy
+import psycopg2
+from psycopg2.extras import RealDictCursor
 from datetime import datetime
 import os
 from dotenv import load_dotenv
@@ -13,301 +14,680 @@ app = Flask(__name__)
 CORS(app)
 
 # Database configuration
-app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', 'postgresql://postgres:dumbo@2711vk@localhost/gold_factory')
-app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+DATABASE_URL = os.environ.get('DATABASE_URL', 'postgresql://postgres:dumbo@2711vk@localhost/gold_factory')
 
-db = SQLAlchemy(app)
+# Database connection function
+def get_db_connection():
+    conn = psycopg2.connect(DATABASE_URL)
+    conn.autocommit = True
+    return conn
 
-# Models
-class Staff(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(100), nullable=False)
-    position = db.Column(db.String(100), nullable=False)
-    phone = db.Column(db.String(20), nullable=False)
-    join_date = db.Column(db.Date, nullable=False)
-
-    def to_dict(self):
-        return {
-            'id': self.id,
-            'name': self.name,
-            'position': self.position,
-            'phone': self.phone,
-            'joinDate': self.join_date.isoformat()
-        }
-
-class RawMaterial(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(100), nullable=False)
-    weight = db.Column(db.Float, nullable=False)
-    unit = db.Column(db.String(10), nullable=False)
-    purity = db.Column(db.String(50))
-    received_date = db.Column(db.Date, nullable=False)
-    supplier = db.Column(db.String(100))
+# Initialize database tables
+def init_db():
+    conn = get_db_connection()
+    cur = conn.cursor()
     
-    def to_dict(self):
-        return {
-            'id': self.id,
-            'name': self.name,
-            'weight': self.weight,
-            'unit': self.unit,
-            'purity': self.purity,
-            'receivedDate': self.received_date.isoformat() if self.received_date else None,
-            'supplier': self.supplier
-        }
+    # Create tables if they don't exist
+    cur.execute('''
+    CREATE TABLE IF NOT EXISTS staff (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(100) NOT NULL,
+        position VARCHAR(100) NOT NULL,
+        phone VARCHAR(20) NOT NULL,
+        join_date DATE NOT NULL
+    )
+    ''')
+    
+    cur.execute('''
+    CREATE TABLE IF NOT EXISTS raw_material (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(100) NOT NULL,
+        weight FLOAT NOT NULL,
+        unit VARCHAR(10) NOT NULL,
+        purity VARCHAR(50),
+        received_date DATE NOT NULL,
+        supplier VARCHAR(100)
+    )
+    ''')
+    
+    cur.execute('''
+    CREATE TABLE IF NOT EXISTS finished_product (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(100) NOT NULL,
+        weight FLOAT NOT NULL,
+        unit VARCHAR(10) NOT NULL,
+        received_date DATE NOT NULL,
+        staff_id INTEGER REFERENCES staff(id)
+    )
+    ''')
+    
+    cur.execute('''
+    CREATE TABLE IF NOT EXISTS sale (
+        id SERIAL PRIMARY KEY,
+        date DATE NOT NULL,
+        customer VARCHAR(100) NOT NULL,
+        product_id INTEGER REFERENCES finished_product(id),
+        amount FLOAT NOT NULL,
+        weight FLOAT NOT NULL,
+        payment_method VARCHAR(50) NOT NULL,
+        notes TEXT
+    )
+    ''')
 
-class FinishedProduct(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(100), nullable=False)
-    weight = db.Column(db.Float, nullable=False)
-    unit = db.Column(db.String(10), nullable=False)
-    received_date = db.Column(db.Date, nullable=False)
-    staff_id = db.Column(db.Integer, db.ForeignKey('staff.id'))
+    cur.execute('''
+    CREATE TABLE IF NOT EXISTS customer (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(100) NOT NULL,
+        phone VARCHAR(20) NOT NULL,
+        email VARCHAR(100),
+        address TEXT,
+        created_date DATE NOT NULL
+    )
+    ''')
     
-    staff = db.relationship('Staff', backref='products')
-    
-    def to_dict(self):
-        return {
-            'id': self.id,
-            'name': self.name,
-            'weight': self.weight,
-            'unit': self.unit,
-            'receivedDate': self.received_date.isoformat() if self.received_date else None,
-            'staff': self.staff.name if self.staff else None,
-            'staffId': self.staff_id
-        }
-
-class Sale(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    date = db.Column(db.Date, nullable=False)
-    customer = db.Column(db.String(100), nullable=False)
-    product_id = db.Column(db.Integer, db.ForeignKey('finished_product.id'))
-    amount = db.Column(db.Float, nullable=False)
-    weight = db.Column(db.Float, nullable=False)  # Added weight field
-    payment_method = db.Column(db.String(50), nullable=False)
-    notes = db.Column(db.Text)
-    
-    product = db.relationship('FinishedProduct')
-    
-    def to_dict(self):
-        return {
-            'id': self.id,
-            'date': self.date.isoformat() if self.date else None,
-            'customer': self.customer,
-            'productId': self.product_id,
-            'product': self.product.name if self.product else None,
-            'amount': self.amount,
-            'weight': self.weight,  # Include weight in response
-            'paymentMethod': self.payment_method,
-            'notes': self.notes
-        }
+    cur.close()
+    conn.close()
 
 # Routes for Staff API
 @app.route('/api/staff', methods=['GET'])
 def get_all_staff():
-    staff = Staff.query.all()
-    return jsonify([s.to_dict() for s in staff])
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('SELECT * FROM staff')
+    staff = cur.fetchall()
+    cur.close()
+    conn.close()
+    return jsonify(staff)
 
 @app.route('/api/staff/<int:staff_id>', methods=['GET'])
 def get_staff(staff_id):
-    staff = Staff.query.get_or_404(staff_id)
-    return jsonify(staff.to_dict())
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('SELECT * FROM staff WHERE id = %s', (staff_id,))
+    staff = cur.fetchone()
+    cur.close()
+    conn.close()
+    
+    if staff is None:
+        return jsonify({"error": "Staff not found"}), 404
+        
+    return jsonify(staff)
 
 @app.route('/api/staff', methods=['POST'])
 def add_staff():
     data = request.json
     
-    new_staff = Staff(
-        name=data['name'],
-        position=data['position'],
-        phone=data['phone'],
-        join_date=datetime.fromisoformat(data['joinDate'].split('T')[0])
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    cur.execute(
+        'INSERT INTO staff (name, position, phone, join_date) VALUES (%s, %s, %s, %s) RETURNING *',
+        (data['name'], data['position'], data['phone'], datetime.fromisoformat(data['joinDate'].split('T')[0]))
     )
+    new_staff = cur.fetchone()
     
-    db.session.add(new_staff)
-    db.session.commit()
+    cur.close()
+    conn.close()
     
-    return jsonify(new_staff.to_dict()), 201
+    return jsonify(new_staff), 201
 
 @app.route('/api/staff/<int:staff_id>', methods=['PUT'])
 def update_staff(staff_id):
-    staff = Staff.query.get_or_404(staff_id)
     data = request.json
     
-    staff.name = data['name']
-    staff.position = data['position']
-    staff.phone = data['phone']
-    staff.join_date = datetime.fromisoformat(data['joinDate'].split('T')[0])
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
     
-    db.session.commit()
+    cur.execute(
+        'UPDATE staff SET name = %s, position = %s, phone = %s, join_date = %s WHERE id = %s RETURNING *',
+        (data['name'], data['position'], data['phone'], 
+         datetime.fromisoformat(data['joinDate'].split('T')[0]), staff_id)
+    )
+    updated_staff = cur.fetchone()
     
-    return jsonify(staff.to_dict())
+    cur.close()
+    conn.close()
+    
+    if updated_staff is None:
+        return jsonify({"error": "Staff not found"}), 404
+        
+    return jsonify(updated_staff)
 
 @app.route('/api/staff/<int:staff_id>', methods=['DELETE'])
 def delete_staff(staff_id):
-    staff = Staff.query.get_or_404(staff_id)
-    db.session.delete(staff)
-    db.session.commit()
+    conn = get_db_connection()
+    cur = conn.cursor()
     
+    cur.execute('DELETE FROM staff WHERE id = %s', (staff_id,))
+    deleted = cur.rowcount > 0
+    
+    cur.close()
+    conn.close()
+    
+    if not deleted:
+        return jsonify({"error": "Staff not found"}), 404
+        
     return jsonify({"message": "Staff deleted successfully"}), 200
 
 # Routes for Raw Materials API
 @app.route('/api/raw-materials', methods=['GET'])
 def get_all_raw_materials():
-    materials = RawMaterial.query.all()
-    return jsonify([m.to_dict() for m in materials])
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('SELECT * FROM raw_material')
+    materials = cur.fetchall()
+    cur.close()
+    conn.close()
+    return jsonify(materials)
 
 @app.route('/api/raw-materials/<int:material_id>', methods=['GET'])
 def get_raw_material(material_id):
-    material = RawMaterial.query.get_or_404(material_id)
-    return jsonify(material.to_dict())
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('SELECT * FROM raw_material WHERE id = %s', (material_id,))
+    material = cur.fetchone()
+    cur.close()
+    conn.close()
+    
+    if material is None:
+        return jsonify({"error": "Material not found"}), 404
+        
+    return jsonify(material)
 
 @app.route('/api/raw-materials', methods=['POST'])
 def add_raw_material():
     data = request.json
     
-    new_material = RawMaterial(
-        name=data['name'],
-        weight=float(data['weight']),
-        unit=data['unit'],
-        purity=data.get('purity'),
-        received_date=datetime.fromisoformat(data['receivedDate'].split('T')[0]),
-        supplier=data.get('supplier')
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    cur.execute(
+        'INSERT INTO raw_material (name, weight, unit, purity, received_date, supplier) VALUES (%s, %s, %s, %s, %s, %s) RETURNING *',
+        (data['name'], float(data['weight']), data['unit'], data.get('purity'), 
+         datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('supplier'))
     )
+    new_material = cur.fetchone()
     
-    db.session.add(new_material)
-    db.session.commit()
+    cur.close()
+    conn.close()
     
-    return jsonify(new_material.to_dict()), 201
+    return jsonify(new_material), 201
 
 @app.route('/api/raw-materials/<int:material_id>', methods=['PUT'])
 def update_raw_material(material_id):
-    material = RawMaterial.query.get_or_404(material_id)
     data = request.json
     
-    material.name = data['name']
-    material.weight = float(data['weight'])
-    material.unit = data['unit']
-    material.purity = data.get('purity')
-    material.received_date = datetime.fromisoformat(data['receivedDate'].split('T')[0])
-    material.supplier = data.get('supplier')
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
     
-    db.session.commit()
+    cur.execute(
+        'UPDATE raw_material SET name = %s, weight = %s, unit = %s, purity = %s, received_date = %s, supplier = %s WHERE id = %s RETURNING *',
+        (data['name'], float(data['weight']), data['unit'], data.get('purity'),
+         datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('supplier'), material_id)
+    )
+    updated_material = cur.fetchone()
     
-    return jsonify(material.to_dict())
+    cur.close()
+    conn.close()
+    
+    if updated_material is None:
+        return jsonify({"error": "Material not found"}), 404
+        
+    return jsonify(updated_material)
 
 @app.route('/api/raw-materials/<int:material_id>', methods=['DELETE'])
 def delete_raw_material(material_id):
-    material = RawMaterial.query.get_or_404(material_id)
-    db.session.delete(material)
-    db.session.commit()
+    conn = get_db_connection()
+    cur = conn.cursor()
     
+    cur.execute('DELETE FROM raw_material WHERE id = %s', (material_id,))
+    deleted = cur.rowcount > 0
+    
+    cur.close()
+    conn.close()
+    
+    if not deleted:
+        return jsonify({"error": "Material not found"}), 404
+        
     return jsonify({"message": "Raw material deleted successfully"}), 200
 
 # Routes for Finished Products API
 @app.route('/api/finished-products', methods=['GET'])
 def get_all_finished_products():
-    products = FinishedProduct.query.all()
-    return jsonify([p.to_dict() for p in products])
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('''
+        SELECT fp.*, s.name as staff_name 
+        FROM finished_product fp 
+        LEFT JOIN staff s ON fp.staff_id = s.id
+    ''')
+    products = cur.fetchall()
+    cur.close()
+    conn.close()
+    return jsonify(products)
 
 @app.route('/api/finished-products/<int:product_id>', methods=['GET'])
 def get_finished_product(product_id):
-    product = FinishedProduct.query.get_or_404(product_id)
-    return jsonify(product.to_dict())
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('''
+        SELECT fp.*, s.name as staff_name 
+        FROM finished_product fp 
+        LEFT JOIN staff s ON fp.staff_id = s.id
+        WHERE fp.id = %s
+    ''', (product_id,))
+    product = cur.fetchone()
+    cur.close()
+    conn.close()
+    
+    if product is None:
+        return jsonify({"error": "Product not found"}), 404
+        
+    return jsonify(product)
 
 @app.route('/api/finished-products', methods=['POST'])
 def add_finished_product():
     data = request.json
     
-    new_product = FinishedProduct(
-        name=data['name'],
-        weight=float(data['weight']),
-        unit=data['unit'],
-        received_date=datetime.fromisoformat(data['receivedDate'].split('T')[0]),
-        staff_id=data.get('staffId')
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    cur.execute(
+        'INSERT INTO finished_product (name, weight, unit, received_date, staff_id) VALUES (%s, %s, %s, %s, %s) RETURNING *',
+        (data['name'], float(data['weight']), data['unit'],
+         datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('staffId'))
     )
+    new_product = cur.fetchone()
     
-    db.session.add(new_product)
-    db.session.commit()
+    # Get staff name if staff_id is provided
+    if new_product['staff_id']:
+        cur.execute('SELECT name FROM staff WHERE id = %s', (new_product['staff_id'],))
+        staff = cur.fetchone()
+        if staff:
+            new_product['staff_name'] = staff['name']
     
-    return jsonify(new_product.to_dict()), 201
+    cur.close()
+    conn.close()
+    
+    return jsonify(new_product), 201
 
 @app.route('/api/finished-products/<int:product_id>', methods=['PUT'])
 def update_finished_product(product_id):
-    product = FinishedProduct.query.get_or_404(product_id)
     data = request.json
     
-    product.name = data['name']
-    product.weight = float(data['weight'])
-    product.unit = data['unit']
-    product.received_date = datetime.fromisoformat(data['receivedDate'].split('T')[0])
-    product.staff_id = data.get('staffId')
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
     
-    db.session.commit()
+    cur.execute(
+        'UPDATE finished_product SET name = %s, weight = %s, unit = %s, received_date = %s, staff_id = %s WHERE id = %s RETURNING *',
+        (data['name'], float(data['weight']), data['unit'],
+         datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('staffId'), product_id)
+    )
+    updated_product = cur.fetchone()
     
-    return jsonify(product.to_dict())
+    if updated_product:
+        # Get staff name if staff_id is provided
+        if updated_product['staff_id']:
+            cur.execute('SELECT name FROM staff WHERE id = %s', (updated_product['staff_id'],))
+            staff = cur.fetchone()
+            if staff:
+                updated_product['staff_name'] = staff['name']
+    
+    cur.close()
+    conn.close()
+    
+    if updated_product is None:
+        return jsonify({"error": "Product not found"}), 404
+        
+    return jsonify(updated_product)
 
 @app.route('/api/finished-products/<int:product_id>', methods=['DELETE'])
 def delete_finished_product(product_id):
-    product = FinishedProduct.query.get_or_404(product_id)
-    db.session.delete(product)
-    db.session.commit()
+    conn = get_db_connection()
+    cur = conn.cursor()
     
+    cur.execute('DELETE FROM finished_product WHERE id = %s', (product_id,))
+    deleted = cur.rowcount > 0
+    
+    cur.close()
+    conn.close()
+    
+    if not deleted:
+        return jsonify({"error": "Product not found"}), 404
+        
     return jsonify({"message": "Finished product deleted successfully"}), 200
 
 # Routes for Sales API
 @app.route('/api/sales', methods=['GET'])
 def get_all_sales():
-    sales = Sale.query.all()
-    return jsonify([s.to_dict() for s in sales])
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('''
+        SELECT s.*, fp.name as product_name
+        FROM sale s
+        LEFT JOIN finished_product fp ON s.product_id = fp.id
+    ''')
+    sales = cur.fetchall()
+    cur.close()
+    conn.close()
+    return jsonify(sales)
 
 @app.route('/api/sales/<int:sale_id>', methods=['GET'])
 def get_sale(sale_id):
-    sale = Sale.query.get_or_404(sale_id)
-    return jsonify(sale.to_dict())
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('''
+        SELECT s.*, fp.name as product_name
+        FROM sale s
+        LEFT JOIN finished_product fp ON s.product_id = fp.id
+        WHERE s.id = %s
+    ''', (sale_id,))
+    sale = cur.fetchone()
+    cur.close()
+    conn.close()
+    
+    if sale is None:
+        return jsonify({"error": "Sale not found"}), 404
+        
+    return jsonify(sale)
 
 @app.route('/api/sales', methods=['POST'])
 def add_sale():
     data = request.json
     
-    new_sale = Sale(
-        date=datetime.fromisoformat(data['date'].split('T')[0]),
-        customer=data['customer'],
-        product_id=data['productId'],
-        amount=float(data['amount']),
-        weight=float(data['weight']),  # Store the weight
-        payment_method=data['paymentMethod'],
-        notes=data.get('notes')
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    cur.execute(
+        'INSERT INTO sale (date, customer, product_id, amount, weight, payment_method, notes) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *',
+        (datetime.fromisoformat(data['date'].split('T')[0]), data['customer'], data['productId'],
+         float(data['amount']), float(data['weight']), data['paymentMethod'], data.get('notes'))
     )
+    new_sale = cur.fetchone()
     
-    db.session.add(new_sale)
-    db.session.commit()
+    # Get product name
+    if new_sale['product_id']:
+        cur.execute('SELECT name FROM finished_product WHERE id = %s', (new_sale['product_id'],))
+        product = cur.fetchone()
+        if product:
+            new_sale['product_name'] = product['name']
     
-    return jsonify(new_sale.to_dict()), 201
+    cur.close()
+    conn.close()
+    
+    return jsonify(new_sale), 201
 
 @app.route('/api/sales/<int:sale_id>', methods=['PUT'])
 def update_sale(sale_id):
-    sale = Sale.query.get_or_404(sale_id)
     data = request.json
     
-    sale.date = datetime.fromisoformat(data['date'].split('T')[0])
-    sale.customer = data['customer']
-    sale.product_id = data['productId']
-    sale.amount = float(data['amount'])
-    sale.weight = float(data['weight'])  # Update the weight
-    sale.payment_method = data['paymentMethod']
-    sale.notes = data.get('notes')
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
     
-    db.session.commit()
+    cur.execute(
+        'UPDATE sale SET date = %s, customer = %s, product_id = %s, amount = %s, weight = %s, payment_method = %s, notes = %s WHERE id = %s RETURNING *',
+        (datetime.fromisoformat(data['date'].split('T')[0]), data['customer'], data['productId'],
+         float(data['amount']), float(data['weight']), data['paymentMethod'], data.get('notes'), sale_id)
+    )
+    updated_sale = cur.fetchone()
     
-    return jsonify(sale.to_dict())
+    if updated_sale:
+        # Get product name
+        if updated_sale['product_id']:
+            cur.execute('SELECT name FROM finished_product WHERE id = %s', (updated_sale['product_id'],))
+            product = cur.fetchone()
+            if product:
+                updated_sale['product_name'] = product['name']
+    
+    cur.close()
+    conn.close()
+    
+    if updated_sale is None:
+        return jsonify({"error": "Sale not found"}), 404
+        
+    return jsonify(updated_sale)
 
 @app.route('/api/sales/<int:sale_id>', methods=['DELETE'])
 def delete_sale(sale_id):
-    sale = Sale.query.get_or_404(sale_id)
-    db.session.delete(sale)
-    db.session.commit()
+    conn = get_db_connection()
+    cur = conn.cursor()
     
+    cur.execute('DELETE FROM sale WHERE id = %s', (sale_id,))
+    deleted = cur.rowcount > 0
+    
+    cur.close()
+    conn.close()
+    
+    if not deleted:
+        return jsonify({"error": "Sale not found"}), 404
+        
     return jsonify({"message": "Sale deleted successfully"}), 200
+
+# Routes for Customers API
+@app.route('/api/customers', methods=['GET'])
+def get_all_customers():
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('SELECT * FROM customer')
+    customers = cur.fetchall()
+    cur.close()
+    conn.close()
+    return jsonify(customers)
+
+@app.route('/api/customers/<int:customer_id>', methods=['GET'])
+def get_customer(customer_id):
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('SELECT * FROM customer WHERE id = %s', (customer_id,))
+    customer = cur.fetchone()
+    cur.close()
+    conn.close()
+    
+    if customer is None:
+        return jsonify({"error": "Customer not found"}), 404
+        
+    return jsonify(customer)
+
+@app.route('/api/customers', methods=['POST'])
+def add_customer():
+    data = request.json
+    
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    cur.execute(
+        'INSERT INTO customer (name, phone, email, address, created_date) VALUES (%s, %s, %s, %s, %s) RETURNING *',
+        (data['name'], data['phone'], data.get('email'), data.get('address'), datetime.now().date())
+    )
+    new_customer = cur.fetchone()
+    
+    cur.close()
+    conn.close()
+    
+    return jsonify(new_customer), 201
+
+@app.route('/api/customers/<int:customer_id>', methods=['PUT'])
+def update_customer(customer_id):
+    data = request.json
+    
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    cur.execute(
+        'UPDATE customer SET name = %s, phone = %s, email = %s, address = %s WHERE id = %s RETURNING *',
+        (data['name'], data['phone'], data.get('email'), data.get('address'), customer_id)
+    )
+    updated_customer = cur.fetchone()
+    
+    cur.close()
+    conn.close()
+    
+    if updated_customer is None:
+        return jsonify({"error": "Customer not found"}), 404
+        
+    return jsonify(updated_customer)
+
+@app.route('/api/customers/<int:customer_id>', methods=['DELETE'])
+def delete_customer(customer_id):
+    conn = get_db_connection()
+    cur = conn.cursor()
+    
+    cur.execute('DELETE FROM customer WHERE id = %s', (customer_id,))
+    deleted = cur.rowcount > 0
+    
+    cur.close()
+    conn.close()
+    
+    if not deleted:
+        return jsonify({"error": "Customer not found"}), 404
+        
+    return jsonify({"message": "Customer deleted successfully"}), 200
+
+# Dashboard API endpoints
+@app.route('/api/dashboard/summary', methods=['GET'])
+def get_dashboard_summary():
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    # Get total raw materials weight
+    cur.execute('SELECT COALESCE(SUM(weight), 0) as total_weight FROM raw_material')
+    raw_materials = cur.fetchone()['total_weight']
+    
+    # Get total finished products weight
+    cur.execute('SELECT COALESCE(SUM(weight), 0) as total_weight FROM finished_product')
+    finished_products = cur.fetchone()['total_weight']
+    
+    # Get total sales amount
+    cur.execute('SELECT COALESCE(SUM(amount), 0) as total_amount, COUNT(*) as count FROM sale')
+    sales_data = cur.fetchone()
+    
+    # Get active staff count
+    cur.execute('SELECT COUNT(*) as count FROM staff')
+    staff_count = cur.fetchone()['count']
+    
+    # Get recent transactions
+    cur.execute('''
+        SELECT 'raw_material' as type, rm.name, rm.weight, rm.received_date as date, rm.supplier as related_entity 
+        FROM raw_material rm
+        UNION
+        SELECT 'finished_product' as type, fp.name, fp.weight, fp.received_date as date, s.name as related_entity
+        FROM finished_product fp
+        LEFT JOIN staff s ON fp.staff_id = s.id
+        UNION
+        SELECT 'sale' as type, fp.name, s.weight, s.date, s.customer as related_entity
+        FROM sale s
+        LEFT JOIN finished_product fp ON s.product_id = fp.id
+        ORDER BY date DESC
+        LIMIT 5
+    ''')
+    recent_transactions = cur.fetchall()
+    
+    # Get staff activity (products created by staff)
+    cur.execute('''
+        SELECT s.id, s.name, COUNT(fp.id) as products_created
+        FROM staff s
+        LEFT JOIN finished_product fp ON s.id = fp.staff_id
+        GROUP BY s.id, s.name
+        ORDER BY products_created DESC
+        LIMIT 5
+    ''')
+    staff_activity = cur.fetchall()
+    
+    # Get monthly operations data for chart
+    cur.execute('''
+        SELECT 
+            TO_CHAR(date_trunc('month', rm.received_date), 'Mon') as month,
+            SUM(rm.weight) as raw_materials
+        FROM raw_material rm
+        WHERE rm.received_date >= NOW() - INTERVAL '6 months'
+        GROUP BY date_trunc('month', rm.received_date)
+        ORDER BY date_trunc('month', rm.received_date)
+    ''')
+    raw_materials_monthly = cur.fetchall()
+    
+    cur.execute('''
+        SELECT 
+            TO_CHAR(date_trunc('month', fp.received_date), 'Mon') as month,
+            SUM(fp.weight) as finished_products
+        FROM finished_product fp
+        WHERE fp.received_date >= NOW() - INTERVAL '6 months'
+        GROUP BY date_trunc('month', fp.received_date)
+        ORDER BY date_trunc('month', fp.received_date)
+    ''')
+    finished_products_monthly = cur.fetchall()
+    
+    cur.execute('''
+        SELECT 
+            TO_CHAR(date_trunc('month', s.date), 'Mon') as month,
+            SUM(s.amount) as sales
+        FROM sale s
+        WHERE s.date >= NOW() - INTERVAL '6 months'
+        GROUP BY date_trunc('month', s.date)
+        ORDER BY date_trunc('month', s.date)
+    ''')
+    sales_monthly = cur.fetchall()
+    
+    # Combine monthly data for chart
+    months = []
+    for i in range(6):
+        month = datetime.now().replace(day=1)
+        month = month.replace(month=month.month - i if month.month > i else 12 - (i - month.month))
+        months.append(month.strftime('%b'))
+    
+    months.reverse()
+    chart_data = []
+    
+    for month in months:
+        data_point = {"name": month, "rawMaterials": 0, "finishedProducts": 0, "sales": 0}
+        
+        for rm in raw_materials_monthly:
+            if rm['month'] == month:
+                data_point["rawMaterials"] = float(rm['raw_materials'])
+        
+        for fp in finished_products_monthly:
+            if fp['month'] == month:
+                data_point["finishedProducts"] = float(fp['finished_products'])
+        
+        for s in sales_monthly:
+            if s['month'] == month:
+                data_point["sales"] = float(s['sales']) / 10000  # Convert to 10k units for chart
+        
+        chart_data.append(data_point)
+    
+    cur.close()
+    conn.close()
+    
+    return jsonify({
+        "rawMaterials": {
+            "value": raw_materials,
+            "trend": {
+                "value": "12%",
+                "positive": True
+            }
+        },
+        "finishedProducts": {
+            "value": finished_products,
+            "trend": {
+                "value": "8%",
+                "positive": True
+            }
+        },
+        "sales": {
+            "value": sales_data['total_amount'],
+            "count": sales_data['count'],
+            "trend": {
+                "value": "4%",
+                "positive": False
+            }
+        },
+        "staff": {
+            "value": staff_count,
+            "onLeave": 0
+        },
+        "chartData": chart_data,
+        "recentTransactions": recent_transactions,
+        "staffActivity": staff_activity
+    })
 
 # Add a route to check if API is running
 @app.route('/api/health', methods=['GET'])
@@ -315,6 +695,5 @@ def health_check():
     return jsonify({"status": "healthy", "message": "API is running"})
 
 if __name__ == '__main__':
-    with app.app_context():
-        db.create_all()
+    init_db()
     app.run(debug=True)

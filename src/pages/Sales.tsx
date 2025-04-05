@@ -35,12 +35,23 @@ const fetchSales = async () => {
   }
 };
 
+const fetchCustomers = async () => {
+  try {
+    const response = await fetch('http://localhost:5000/api/customers');
+    if (!response.ok) throw new Error('Network response was not ok');
+    return response.json();
+  } catch (error) {
+    console.error('Error fetching customers:', error);
+    return [];
+  }
+};
+
 const Sales = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [customer, setCustomer] = useState('');
   const [product, setProduct] = useState('');
   const [price, setPrice] = useState('');
-  const [weight, setWeight] = useState(''); // Add weight state
+  const [weight, setWeight] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [saleDate, setSaleDate] = useState(new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState('');
@@ -64,6 +75,15 @@ const Sales = () => {
     queryFn: fetchSales
   });
   
+  // Fetch customers
+  const { 
+    data: customers = [], 
+    isLoading: customersLoading 
+  } = useQuery({
+    queryKey: ['customers'],
+    queryFn: fetchCustomers
+  });
+  
   // Add sale mutation
   const addSaleMutation = useMutation({
     mutationFn: async (saleData) => {
@@ -83,7 +103,7 @@ const Sales = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sales'] });
-      toast("Sale added successfully!");
+      toast.success("Sale added successfully!");
       
       // Reset form
       setCustomer('');
@@ -113,19 +133,19 @@ const Sales = () => {
   const handleGenerateReceipt = () => {
     // Validate inputs
     if (!customer || !product || !price || !weight) {
-      toast("Please fill all required fields before generating a receipt.");
+      toast.error("Please fill all required fields before generating a receipt.");
       return;
     }
 
     const productObj = finishedProducts.find(p => p.id.toString() === product);
+    const customerObj = customers.find(c => c.id.toString() === customer);
     
     if (!productObj) {
-      toast("Selected product not found in inventory.");
+      toast.error("Selected product not found in inventory.");
       return;
     }
 
-    const customerName = customer === '1' ? 'Rajesh Gupta' : 
-                         customer === '2' ? 'Sunita Verma' : 'Anil Shah';
+    const customerName = customerObj ? customerObj.name : 'Customer';
 
     // Calculate total price
     const priceValue = parseFloat(price);
@@ -156,9 +176,9 @@ const Sales = () => {
     printReceipt('sale', receiptData)
       .then(success => {
         if (success) {
-          toast("Receipt has been sent to the printer.");
+          toast.success("Receipt has been sent to the printer.");
         } else {
-          toast("Failed to print receipt. Check printer connection.");
+          toast.error("Failed to print receipt. Check printer connection.");
         }
       });
   };
@@ -167,15 +187,17 @@ const Sales = () => {
   const handleCompleteSale = () => {
     // Validate inputs
     if (!customer || !product || !price || !weight) {
-      toast("Please fill all required fields before completing the sale.");
+      toast.error("Please fill all required fields before completing the sale.");
       return;
     }
+
+    const customerObj = customers.find(c => c.id.toString() === customer);
+    const customerName = customerObj ? customerObj.name : 'Customer';
 
     // Prepare sale data for API
     const saleData = {
       date: saleDate,
-      customer: customer === '1' ? 'Rajesh Gupta' : 
-               customer === '2' ? 'Sunita Verma' : 'Anil Shah',
+      customer: customerName,
       productId: parseInt(product),
       amount: parseFloat(price) * parseFloat(weight),
       weight: parseFloat(weight),
@@ -248,16 +270,32 @@ const Sales = () => {
                           <SelectValue placeholder="Select customer" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="1">Rajesh Gupta</SelectItem>
-                          <SelectItem value="2">Sunita Verma</SelectItem>
-                          <SelectItem value="3">Anil Shah</SelectItem>
+                          {customersLoading ? (
+                            <SelectItem value="loading">Loading...</SelectItem>
+                          ) : customers.length === 0 ? (
+                            <SelectItem value="none">No customers found</SelectItem>
+                          ) : (
+                            customers.map((customer: any) => (
+                              <SelectItem key={customer.id} value={customer.id.toString()}>
+                                {customer.name}
+                              </SelectItem>
+                            ))
+                          )}
                         </SelectContent>
                       </Select>
                     </div>
                     
                     <div className="space-y-2">
                       <Label htmlFor="contact">Contact Number</Label>
-                      <Input id="contact" placeholder="Enter contact number" />
+                      <Input 
+                        id="contact" 
+                        placeholder="Enter contact number" 
+                        value={
+                          customer && customers.find((c: any) => c.id.toString() === customer)?.phone || ''
+                        }
+                        readOnly
+                        className="bg-gray-50"
+                      />
                     </div>
                   </div>
                   
@@ -272,7 +310,7 @@ const Sales = () => {
                           {productsLoading ? (
                             <SelectItem value="loading">Loading...</SelectItem>
                           ) : (
-                            finishedProducts.map((product) => (
+                            finishedProducts.map((product: any) => (
                               <SelectItem key={product.id} value={product.id.toString()}>
                                 {product.name} ({product.weight}{product.unit})
                               </SelectItem>
@@ -406,10 +444,10 @@ const Sales = () => {
                           <td colSpan={6} className="px-4 py-3 text-center text-sm">No sales records found.</td>
                         </tr>
                       ) : (
-                        sales.map((sale) => (
+                        sales.map((sale: any) => (
                           <tr key={sale.id}>
                             <td className="px-4 py-3 text-sm">{new Date(sale.date).toLocaleDateString()}</td>
-                            <td className="px-4 py-3 text-sm">{sale.product}</td>
+                            <td className="px-4 py-3 text-sm">{sale.product_name}</td>
                             <td className="px-4 py-3 text-sm">{sale.weight.toFixed(2)}g</td>
                             <td className="px-4 py-3 text-sm">₹{sale.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                             <td className="px-4 py-3 text-sm">{sale.customer}</td>
@@ -422,13 +460,13 @@ const Sales = () => {
                                   // Generate receipt for existing sale
                                   const receiptData = {
                                     customer: sale.customer,
-                                    product: sale.product,
+                                    product: sale.product_name,
                                     weight: sale.weight,
                                     unit: 'g', // Default unit
                                     rate: sale.amount / sale.weight,
                                     total: sale.amount,
                                     date: sale.date,
-                                    paymentMethod: sale.paymentMethod
+                                    paymentMethod: sale.payment_method
                                   };
                                   const receiptContent = generateSalesReceipt(receiptData);
                                   showReceiptPreview(receiptContent);
