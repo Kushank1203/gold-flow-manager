@@ -42,9 +42,24 @@ class ReceiptPrinter {
     
     return true; // Return success
   }
+
+  static async printMultipleCopies(receiptContent: string, copies: number = 2): Promise<boolean> {
+    console.log(`Printing ${copies} copies of receipt via RS-232...`);
+    
+    try {
+      for (let i = 1; i <= copies; i++) {
+        console.log(`Printing copy #${i}...`);
+        await ReceiptPrinter.printReceipt(receiptContent);
+      }
+      return true;
+    } catch (error) {
+      console.error('Error printing multiple copies:', error);
+      return false;
+    }
+  }
 }
 
-// Function to generate raw materials issue receipt
+// Function to generate raw materials issue receipt with copy designation
 export const generateRawMaterialsReceipt = (data: {
   staff: string;
   material: string;
@@ -52,7 +67,7 @@ export const generateRawMaterialsReceipt = (data: {
   unit: string;
   date: string;
   notes?: string;
-}): string => {
+}, isCopy: boolean = false): string => {
   const receiptNumber = generateReceiptNumber();
   const dateTime = formatDateTime();
   
@@ -60,7 +75,7 @@ export const generateRawMaterialsReceipt = (data: {
 ===========================================
             RATNARAJ CNC
 ===========================================
-RAW MATERIALS ISSUE RECEIPT
+RAW MATERIALS ISSUE RECEIPT ${isCopy ? '(COPY)' : '(ORIGINAL)'}
 ===========================================
 Receipt No: ${receiptNumber}
 Date & Time: ${dateTime}
@@ -71,6 +86,8 @@ Quantity: ${data.quantity} ${data.unit}
 Issue Date: ${data.date}
 ${data.notes ? `Notes: ${data.notes}` : ''}
 -------------------------------------------
+${isCopy ? 'Staff Copy' : 'Office Copy'}
+
 Received By: ________________________
 
 Authorized Signature: _______________
@@ -78,7 +95,7 @@ Authorized Signature: _______________
   `;
 };
 
-// Function to generate finished product receipt
+// Function to generate finished product receipt with copy designation
 export const generateFinishedProductReceipt = (data: {
   staff: string;
   product: string;
@@ -87,7 +104,7 @@ export const generateFinishedProductReceipt = (data: {
   unit: string;
   date: string;
   notes?: string;
-}): string => {
+}, isCopy: boolean = false): string => {
   const receiptNumber = generateReceiptNumber();
   const dateTime = formatDateTime();
   
@@ -95,7 +112,7 @@ export const generateFinishedProductReceipt = (data: {
 ===========================================
             RATNARAJ CNC
 ===========================================
-FINISHED PRODUCT RECEIPT
+FINISHED PRODUCT RECEIPT ${isCopy ? '(COPY)' : '(ORIGINAL)'}
 ===========================================
 Receipt No: ${receiptNumber}
 Date & Time: ${dateTime}
@@ -107,6 +124,8 @@ Weight: ${data.weight} ${data.unit}
 Received Date: ${data.date}
 ${data.notes ? `Quality Notes: ${data.notes}` : ''}
 -------------------------------------------
+${isCopy ? 'Staff Copy' : 'Office Copy'}
+
 Received By: ________________________
 
 Authorized Signature: _______________
@@ -114,7 +133,7 @@ Authorized Signature: _______________
   `;
 };
 
-// Function to generate sales receipt
+// Function to generate sales receipt with copy designation
 export const generateSalesReceipt = (data: {
   customer: string;
   product: string;
@@ -124,7 +143,7 @@ export const generateSalesReceipt = (data: {
   total: number;
   date: string;
   paymentMethod?: string;
-}): string => {
+}, isCopy: boolean = false): string => {
   const receiptNumber = generateReceiptNumber();
   const dateTime = formatDateTime();
   
@@ -132,7 +151,7 @@ export const generateSalesReceipt = (data: {
 ===========================================
             RATNARAJ CNC
 ===========================================
-SALES RECEIPT
+SALES RECEIPT ${isCopy ? '(COPY)' : '(ORIGINAL)'}
 ===========================================
 Receipt No: ${receiptNumber}
 Date & Time: ${dateTime}
@@ -145,6 +164,8 @@ Rate: ₹${data.rate.toFixed(2)}/${data.unit}
 Total Amount: ₹${data.total.toFixed(2)}
 Payment Method: ${data.paymentMethod || 'Cash'}
 -------------------------------------------
+${isCopy ? 'Customer Copy' : 'Office Copy'}
+
 Thank you for your business!
 
 Authorized Signature: _______________
@@ -152,46 +173,73 @@ Authorized Signature: _______________
   `;
 };
 
-// Main function to print a receipt
+// Main function to print a receipt with multiple copies
 export const printReceipt = async (
   type: 'raw-materials' | 'finished-product' | 'sale',
   data: any
 ): Promise<boolean> => {
   try {
-    let receiptContent = '';
+    // Generate both original and copy receipts
+    let originalReceipt = '';
+    let copyReceipt = '';
     
     if (type === 'raw-materials') {
-      receiptContent = generateRawMaterialsReceipt(data);
+      originalReceipt = generateRawMaterialsReceipt(data, false);
+      copyReceipt = generateRawMaterialsReceipt(data, true);
     } else if (type === 'finished-product') {
-      receiptContent = generateFinishedProductReceipt(data);
+      originalReceipt = generateFinishedProductReceipt(data, false);
+      copyReceipt = generateFinishedProductReceipt(data, true);
     } else if (type === 'sale') {
-      receiptContent = generateSalesReceipt(data);
+      originalReceipt = generateSalesReceipt(data, false);
+      copyReceipt = generateSalesReceipt(data, true);
     }
     
-    if (!receiptContent) {
+    if (!originalReceipt || !copyReceipt) {
       throw new Error('Failed to generate receipt content');
     }
     
-    // Print the receipt using the printer class
-    const success = await ReceiptPrinter.printReceipt(receiptContent);
+    // Print the receipts
+    console.log('Printing original receipt (Office Copy)...');
+    await ReceiptPrinter.printReceipt(originalReceipt);
     
-    return success;
+    console.log('Printing copy receipt (Customer/Staff Copy)...');
+    await ReceiptPrinter.printReceipt(copyReceipt);
+    
+    return true;
   } catch (error) {
-    console.error('Error printing receipt:', error);
+    console.error('Error printing receipts:', error);
     return false;
   }
 };
 
-// Function to show a print preview (for debugging or UI display)
-export const showReceiptPreview = (receiptContent: string): void => {
-  // Create a new window with the receipt content
-  const printWindow = window.open('', '_blank', 'width=400,height=600');
+// Function to show a print preview for both copies
+export const showReceiptPreview = (
+  type: 'raw-materials' | 'finished-product' | 'sale',
+  data: any
+): void => {
+  // Generate both original and copy receipts
+  let originalReceipt = '';
+  let copyReceipt = '';
+  
+  if (type === 'raw-materials') {
+    originalReceipt = generateRawMaterialsReceipt(data, false);
+    copyReceipt = generateRawMaterialsReceipt(data, true);
+  } else if (type === 'finished-product') {
+    originalReceipt = generateFinishedProductReceipt(data, false);
+    copyReceipt = generateFinishedProductReceipt(data, true);
+  } else if (type === 'sale') {
+    originalReceipt = generateSalesReceipt(data, false);
+    copyReceipt = generateSalesReceipt(data, true);
+  }
+  
+  // Create a new window with both receipt contents
+  const printWindow = window.open('', '_blank', 'width=800,height=600');
   
   if (printWindow) {
     printWindow.document.write(`
       <html>
         <head>
-          <title>Receipt Preview</title>
+          <title>Receipt Previews</title>
           <style>
             body {
               font-family: monospace;
@@ -199,10 +247,43 @@ export const showReceiptPreview = (receiptContent: string): void => {
               white-space: pre;
               line-height: 1.2;
             }
+            .receipt-container {
+              display: flex;
+              gap: 20px;
+            }
+            .receipt {
+              flex: 1;
+              border: 1px solid #ccc;
+              padding: 10px;
+            }
+            @media print {
+              .receipt-container {
+                display: block;
+              }
+              .receipt {
+                page-break-after: always;
+              }
+              .print-buttons {
+                display: none;
+              }
+            }
           </style>
         </head>
         <body>
-          ${receiptContent}
+          <div class="print-buttons">
+            <button onclick="window.print()">Print All Receipts</button>
+            <button onclick="window.close()">Close</button>
+          </div>
+          <div class="receipt-container">
+            <div class="receipt">
+              <h3>Office Copy</h3>
+              ${originalReceipt}
+            </div>
+            <div class="receipt">
+              <h3>Customer/Staff Copy</h3>
+              ${copyReceipt}
+            </div>
+          </div>
         </body>
       </html>
     `);

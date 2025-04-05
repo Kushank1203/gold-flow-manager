@@ -1,4 +1,3 @@
-
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import psycopg2
@@ -13,12 +12,17 @@ load_dotenv()
 app = Flask(__name__)
 CORS(app)
 
-# Database configuration
-DATABASE_URL = os.environ.get('DATABASE_URL', 'postgresql://postgres:dumbo@2711vk@localhost/gold_factory')
+# Database configuration using dictionary format
+DB_CONFIG = {
+    "dbname": os.environ.get('DB_NAME', 'gold_factory'),
+    "user": os.environ.get('DB_USER', 'postgres'),
+    "password": os.environ.get('DB_PASSWORD', 'dumbo@2711vk'),
+    "host": os.environ.get('DB_HOST', 'localhost')
+}
 
 # Database connection function
 def get_db_connection():
-    conn = psycopg2.connect(DATABASE_URL)
+    conn = psycopg2.connect(**DB_CONFIG)
     conn.autocommit = True
     return conn
 
