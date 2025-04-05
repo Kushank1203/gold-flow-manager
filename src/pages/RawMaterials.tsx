@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -7,16 +7,83 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArrowDownToLine, Plus, Search, FileText, Printer } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { ArrowDownToLine, Plus, Search, Printer } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
-import { printReceipt, generateRawMaterialsReceipt, showReceiptPreview } from '@/utils/printUtils';
+import { printReceipt, generateRawMaterialsReceipt } from '@/utils/printUtils';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
-const mockRawMaterials = [
-  { id: 1, name: 'Gold 24K', quantity: 120.5, unit: 'g', purchaseDate: '2023-04-01' },
-  { id: 2, name: 'Gold 22K', quantity: 85.2, unit: 'g', purchaseDate: '2023-03-15' },
-  { id: 3, name: 'Silver 999', quantity: 500.0, unit: 'g', purchaseDate: '2023-03-28' },
-  { id: 4, name: 'Copper', quantity: 750.0, unit: 'g', purchaseDate: '2023-03-10' },
-];
+interface RawMaterial {
+  id: number;
+  name: string;
+  quantity: number;
+  unit: string;
+  purchaseDate: string;
+}
+
+interface Staff {
+  id: number;
+  name: string;
+  position: string;
+  phone: string;
+  joinDate: string;
+}
+
+// API functions
+const fetchRawMaterials = async (): Promise<RawMaterial[]> => {
+  const response = await fetch('http://localhost:5000/api/raw-materials');
+  if (!response.ok) {
+    throw new Error('Failed to fetch raw materials');
+  }
+  return response.json();
+};
+
+const fetchStaff = async (): Promise<Staff[]> => {
+  const response = await fetch('http://localhost:5000/api/staff');
+  if (!response.ok) {
+    throw new Error('Failed to fetch staff data');
+  }
+  return response.json();
+};
+
+const addRawMaterial = async (materialData: Omit<RawMaterial, 'id'>): Promise<RawMaterial> => {
+  const response = await fetch('http://localhost:5000/api/raw-materials', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(materialData),
+  });
+  
+  if (!response.ok) {
+    throw new Error('Failed to add raw material');
+  }
+  
+  return response.json();
+};
+
+const issueMaterial = async (issueData: {
+  materialId: number;
+  staffId: number;
+  quantity: number;
+  unit: string;
+  expectedReturnDate?: string;
+  notes?: string;
+}): Promise<any> => {
+  const response = await fetch('http://localhost:5000/api/raw-materials/issue', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(issueData),
+  });
+  
+  if (!response.ok) {
+    throw new Error('Failed to issue material');
+  }
+  
+  return response.json();
+};
 
 const RawMaterials = () => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -26,7 +93,136 @@ const RawMaterials = () => {
   const [unit, setUnit] = useState('g');
   const [expectedReturn, setExpectedReturn] = useState('');
   const [notes, setNotes] = useState('');
+  
+  // New Material form state
+  const [newMaterialName, setNewMaterialName] = useState('');
+  const [newMaterialQuantity, setNewMaterialQuantity] = useState('');
+  const [newMaterialUnit, setNewMaterialUnit] = useState('g');
+  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+
   const { toast } = useToast();
+  const queryClient = useQueryClient();
+  
+  // Fetch raw materials with React Query
+  const { 
+    data: materials = [], 
+    isLoading: materialsLoading, 
+    error: materialsError 
+  } = useQuery({
+    queryKey: ['raw-materials'],
+    queryFn: fetchRawMaterials,
+    meta: {
+      onSettled: (data, error) => {
+        if (error) {
+          toast({
+            title: "Error",
+            description: "Failed to load raw materials data. Server might be offline.",
+            variant: "destructive"
+          });
+          console.error("Error fetching raw materials:", error);
+        }
+      }
+    }
+  });
+
+  // Fetch staff with React Query
+  const { 
+    data: staff = [], 
+    isLoading: staffLoading, 
+    error: staffError 
+  } = useQuery({
+    queryKey: ['staff'],
+    queryFn: fetchStaff,
+    meta: {
+      onSettled: (data, error) => {
+        if (error) {
+          toast({
+            title: "Error",
+            description: "Failed to load staff data. Server might be offline.",
+            variant: "destructive"
+          });
+          console.error("Error fetching staff:", error);
+        }
+      }
+    }
+  });
+
+  // Add new material mutation
+  const addMaterialMutation = useMutation({
+    mutationFn: addRawMaterial,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['raw-materials'] });
+      toast({
+        title: "Success",
+        description: "New raw material added successfully.",
+      });
+      // Reset form
+      setNewMaterialName('');
+      setNewMaterialQuantity('');
+      setIsAddDialogOpen(false);
+    },
+    onError: (error) => {
+      toast({
+        title: "Error",
+        description: "Failed to add new material.",
+        variant: "destructive"
+      });
+      console.error("Add material error:", error);
+    }
+  });
+
+  // Issue material mutation
+  const issueMaterialMutation = useMutation({
+    mutationFn: issueMaterial,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['raw-materials'] });
+      toast({
+        title: "Success",
+        description: "Material issued successfully to staff.",
+      });
+      // Reset form
+      handleGenerateReceipt();
+      resetIssueForm();
+    },
+    onError: (error) => {
+      toast({
+        title: "Error",
+        description: "Failed to issue material to staff.",
+        variant: "destructive"
+      });
+      console.error("Issue material error:", error);
+    }
+  });
+
+  // Add new material handler
+  const handleAddMaterial = () => {
+    if (!newMaterialName || !newMaterialQuantity) {
+      toast({
+        title: "Missing information",
+        description: "Please fill all required fields before adding a material.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    const today = new Date().toISOString().split('T')[0];
+    
+    addMaterialMutation.mutate({
+      name: newMaterialName,
+      quantity: parseFloat(newMaterialQuantity),
+      unit: newMaterialUnit,
+      purchaseDate: today
+    });
+  };
+
+  // Reset issue form
+  const resetIssueForm = () => {
+    setSelectedMaterial('');
+    setSelectedStaff('');
+    setQuantity('');
+    setExpectedReturn('');
+    setNotes('');
+  };
   
   // Function to handle receipt generation
   const handleGenerateReceipt = () => {
@@ -40,7 +236,8 @@ const RawMaterials = () => {
       return;
     }
 
-    const materialObj = mockRawMaterials.find(m => m.id.toString() === selectedMaterial);
+    const materialObj = materials.find(m => m.id.toString() === selectedMaterial);
+    const staffObj = staff.find(s => s.id.toString() === selectedStaff);
     
     if (!materialObj) {
       toast({
@@ -51,22 +248,24 @@ const RawMaterials = () => {
       return;
     }
 
+    if (!staffObj) {
+      toast({
+        title: "Staff not found",
+        description: "Selected staff not found.",
+        variant: "destructive"
+      });
+      return;
+    }
+
     // Prepare data for receipt
     const receiptData = {
-      staff: selectedStaff === '1' ? 'Amit Kumar' : 
-             selectedStaff === '2' ? 'Rohit Sharma' : 'Priya Singh',
+      staff: staffObj.name,
       material: materialObj.name,
       quantity: parseFloat(quantity),
       unit: unit,
       date: new Date().toISOString().split('T')[0],
       notes: notes
     };
-
-    // Generate receipt content
-    const receiptContent = generateRawMaterialsReceipt(receiptData);
-    
-    // Show preview of the receipt (for development/testing)
-    showReceiptPreview(receiptContent);
     
     // Print the receipt
     printReceipt('raw-materials', receiptData)
@@ -98,24 +297,23 @@ const RawMaterials = () => {
       return;
     }
 
-    // Here you would typically update your database
-    // For now, just show success message
-
-    toast({
-      title: "Material issued",
-      description: "Raw material has been successfully issued to staff.",
+    // Issue material through API
+    issueMaterialMutation.mutate({
+      materialId: parseInt(selectedMaterial),
+      staffId: parseInt(selectedStaff),
+      quantity: parseFloat(quantity),
+      unit: unit,
+      expectedReturnDate: expectedReturn || undefined,
+      notes: notes || undefined
     });
-
-    // Generate and print receipt
-    handleGenerateReceipt();
-
-    // Reset form
-    setSelectedMaterial('');
-    setSelectedStaff('');
-    setQuantity('');
-    setExpectedReturn('');
-    setNotes('');
   };
+
+  // Filter materials based on search term
+  const filteredMaterials = searchTerm 
+    ? materials.filter(material => 
+        material.name.toLowerCase().includes(searchTerm.toLowerCase())
+      )
+    : materials;
   
   return (
     <MainLayout>
@@ -125,10 +323,69 @@ const RawMaterials = () => {
             <h1 className="text-3xl font-bold tracking-tight">Raw Materials</h1>
             <p className="text-muted-foreground">Manage your raw material inventory and staff assignments.</p>
           </div>
-          <Button className="gap-2">
-            <Plus className="h-4 w-4" /> 
-            Add Material
-          </Button>
+          <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
+            <DialogTrigger asChild>
+              <Button className="gap-2">
+                <Plus className="h-4 w-4" /> 
+                Add Material
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Add New Raw Material</DialogTitle>
+                <DialogDescription>
+                  Add details about the new raw material to your inventory.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="grid gap-4 py-4">
+                <div className="grid grid-cols-4 items-center gap-4">
+                  <Label htmlFor="name" className="text-right">
+                    Name
+                  </Label>
+                  <Input
+                    id="name"
+                    value={newMaterialName}
+                    onChange={(e) => setNewMaterialName(e.target.value)}
+                    className="col-span-3"
+                  />
+                </div>
+                <div className="grid grid-cols-4 items-center gap-4">
+                  <Label htmlFor="quantity" className="text-right">
+                    Quantity
+                  </Label>
+                  <div className="col-span-3 flex space-x-2">
+                    <Input
+                      id="quantity"
+                      value={newMaterialQuantity}
+                      onChange={(e) => setNewMaterialQuantity(e.target.value)}
+                      type="number"
+                      className="flex-1"
+                    />
+                    <Select
+                      value={newMaterialUnit}
+                      onValueChange={setNewMaterialUnit}
+                    >
+                      <SelectTrigger className="w-24">
+                        <SelectValue placeholder="Unit" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="g">grams</SelectItem>
+                        <SelectItem value="kg">kg</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setIsAddDialogOpen(false)}>
+                  Cancel
+                </Button>
+                <Button onClick={handleAddMaterial} disabled={addMaterialMutation.isPending}>
+                  {addMaterialMutation.isPending ? "Adding..." : "Add Material"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
         
         <div className="flex items-center space-x-2">
@@ -168,37 +425,65 @@ const RawMaterials = () => {
                 <CardDescription>Current stock of raw materials in your inventory.</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="rounded-md border">
-                  <table className="min-w-full divide-y divide-border">
-                    <thead>
-                      <tr className="bg-muted/50">
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Material</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Quantity</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Purchase Date</th>
-                        <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border bg-background">
-                      {mockRawMaterials.map((material) => (
-                        <tr key={material.id}>
-                          <td className="px-4 py-3 text-sm">{material.name}</td>
-                          <td className="px-4 py-3 text-sm">{material.quantity} {material.unit}</td>
-                          <td className="px-4 py-3 text-sm">{material.purchaseDate}</td>
-                          <td className="px-4 py-3 text-right">
-                            <Button variant="ghost" size="sm" className="h-8 gap-1">
-                              <ArrowDownToLine className="h-4 w-4" /> Issue
-                            </Button>
-                          </td>
+                {materialsLoading ? (
+                  <div className="text-center py-4">Loading inventory data...</div>
+                ) : materialsError ? (
+                  <div className="text-center py-4 text-red-500">
+                    Error loading inventory data. The server might be offline.
+                  </div>
+                ) : materials.length === 0 ? (
+                  <div className="text-center py-8">
+                    <p className="text-muted-foreground mb-4">No raw materials in inventory</p>
+                    <Button 
+                      variant="outline" 
+                      onClick={() => setIsAddDialogOpen(true)}
+                      className="gap-2"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Add Your First Material
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="rounded-md border">
+                    <table className="min-w-full divide-y divide-border">
+                      <thead>
+                        <tr className="bg-muted/50">
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Material</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Quantity</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Purchase Date</th>
+                          <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Action</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-border bg-background">
+                        {filteredMaterials.map((material) => (
+                          <tr key={material.id}>
+                            <td className="px-4 py-3 text-sm">{material.name}</td>
+                            <td className="px-4 py-3 text-sm">{material.quantity} {material.unit}</td>
+                            <td className="px-4 py-3 text-sm">{material.purchaseDate}</td>
+                            <td className="px-4 py-3 text-right">
+                              <Button 
+                                variant="ghost" 
+                                size="sm" 
+                                className="h-8 gap-1"
+                                onClick={() => {
+                                  setSelectedMaterial(material.id.toString());
+                                  document.getElementById('issue-tab')?.click();
+                                }}
+                              >
+                                <ArrowDownToLine className="h-4 w-4" /> Issue
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
           
-          <TabsContent value="issue" className="pt-4">
+          <TabsContent value="issue" className="pt-4" id="issue-tab">
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">Issue Raw Materials</CardTitle>
@@ -214,11 +499,17 @@ const RawMaterials = () => {
                           <SelectValue placeholder="Select material" />
                         </SelectTrigger>
                         <SelectContent>
-                          {mockRawMaterials.map((material) => (
-                            <SelectItem key={material.id} value={material.id.toString()}>
-                              {material.name} ({material.quantity}{material.unit})
-                            </SelectItem>
-                          ))}
+                          {materialsLoading ? (
+                            <SelectItem value="loading" disabled>Loading materials...</SelectItem>
+                          ) : materials.length === 0 ? (
+                            <SelectItem value="none" disabled>No materials available</SelectItem>
+                          ) : (
+                            materials.map((material) => (
+                              <SelectItem key={material.id} value={material.id.toString()}>
+                                {material.name} ({material.quantity}{material.unit})
+                              </SelectItem>
+                            ))
+                          )}
                         </SelectContent>
                       </Select>
                     </div>
@@ -254,9 +545,17 @@ const RawMaterials = () => {
                           <SelectValue placeholder="Select staff" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="1">Amit Kumar</SelectItem>
-                          <SelectItem value="2">Rohit Sharma</SelectItem>
-                          <SelectItem value="3">Priya Singh</SelectItem>
+                          {staffLoading ? (
+                            <SelectItem value="loading" disabled>Loading staff...</SelectItem>
+                          ) : staff.length === 0 ? (
+                            <SelectItem value="none" disabled>No staff available</SelectItem>
+                          ) : (
+                            staff.map((member) => (
+                              <SelectItem key={member.id} value={member.id.toString()}>
+                                {member.name}
+                              </SelectItem>
+                            ))
+                          )}
                         </SelectContent>
                       </Select>
                     </div>
@@ -284,7 +583,7 @@ const RawMaterials = () => {
                 </div>
               </CardContent>
               <CardFooter className="flex justify-between">
-                <Button variant="outline">Cancel</Button>
+                <Button variant="outline" onClick={resetIssueForm}>Cancel</Button>
                 <div className="flex space-x-2">
                   <Button 
                     variant="outline" 
@@ -293,7 +592,12 @@ const RawMaterials = () => {
                   >
                     <Printer className="h-4 w-4" /> Generate Receipt
                   </Button>
-                  <Button onClick={handleIssueMaterial}>Issue Material</Button>
+                  <Button 
+                    onClick={handleIssueMaterial}
+                    disabled={issueMaterialMutation.isPending}
+                  >
+                    {issueMaterialMutation.isPending ? "Processing..." : "Issue Material"}
+                  </Button>
                 </div>
               </CardFooter>
             </Card>
@@ -306,54 +610,10 @@ const RawMaterials = () => {
                 <CardDescription>Record of all raw materials issued to staff.</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="rounded-md border">
-                  <table className="min-w-full divide-y divide-border">
-                    <thead>
-                      <tr className="bg-muted/50">
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Date</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Material</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Quantity</th>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff</th>
-                        <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border bg-background">
-                      <tr>
-                        <td className="px-4 py-3 text-sm">2023-04-03</td>
-                        <td className="px-4 py-3 text-sm">Gold 24K</td>
-                        <td className="px-4 py-3 text-sm">15 g</td>
-                        <td className="px-4 py-3 text-sm">Amit Kumar</td>
-                        <td className="px-4 py-3 text-sm text-right">
-                          <span className="inline-flex items-center rounded-full px-2 py-1 text-xs font-medium bg-amber-100 text-amber-800">
-                            In Progress
-                          </span>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="px-4 py-3 text-sm">2023-04-02</td>
-                        <td className="px-4 py-3 text-sm">Gold 22K</td>
-                        <td className="px-4 py-3 text-sm">12 g</td>
-                        <td className="px-4 py-3 text-sm">Rohit Sharma</td>
-                        <td className="px-4 py-3 text-sm text-right">
-                          <span className="inline-flex items-center rounded-full px-2 py-1 text-xs font-medium bg-green-100 text-green-800">
-                            Completed
-                          </span>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="px-4 py-3 text-sm">2023-04-01</td>
-                        <td className="px-4 py-3 text-sm">Silver 999</td>
-                        <td className="px-4 py-3 text-sm">100 g</td>
-                        <td className="px-4 py-3 text-sm">Priya Singh</td>
-                        <td className="px-4 py-3 text-sm text-right">
-                          <span className="inline-flex items-center rounded-full px-2 py-1 text-xs font-medium bg-green-100 text-green-800">
-                            Completed
-                          </span>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
+                <div className="text-center py-8">
+                  <p className="text-muted-foreground">Issue history will appear here when available.</p>
                 </div>
+                {/* History table will be implemented when API endpoint is ready */}
               </CardContent>
             </Card>
           </TabsContent>
