@@ -206,7 +206,7 @@ export const printReceipt = async (
     await ReceiptPrinter.printReceipt(copyReceipt);
     
     return true;
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error printing receipts:', error);
     return false;
   }

@@ -25,6 +25,12 @@ const fetchStaff = async () => {
   return response.json();
 };
 
+const fetchRawMaterials = async () => {
+  const response = await fetch('http://localhost:5000/api/raw-materials');
+  if (!response.ok) throw new Error('Failed to fetch raw materials');
+  return response.json();
+};
+
 const addFinishedProduct = async (productData: any) => {
   const response = await fetch('http://localhost:5000/api/finished-products', {
     method: 'POST',
@@ -36,6 +42,32 @@ const addFinishedProduct = async (productData: any) => {
   
   if (!response.ok) throw new Error('Failed to add finished product');
   return response.json();
+};
+
+// Helper function to group products by name and sum their weights
+const groupProductsByName = (products: any[]) => {
+  if (!Array.isArray(products)) return [];
+  
+  const groupedProducts = products.reduce((acc, product) => {
+    const existingProduct = acc.find(p => p.name === product.name);
+    
+    if (existingProduct) {
+      existingProduct.weight += product.weight;
+      existingProduct.count += 1;
+      // Add this product's id to the list of ids
+      existingProduct.ids.push(product.id);
+    } else {
+      acc.push({
+        ...product,
+        count: 1,
+        ids: [product.id]
+      });
+    }
+    
+    return acc;
+  }, []);
+  
+  return groupedProducts;
 };
 
 const FinishedProducts = () => {
@@ -71,6 +103,20 @@ const FinishedProducts = () => {
     queryFn: fetchStaff
   });
 
+  const {
+    data: rawMaterials = [],
+    isLoading: rawMaterialsLoading,
+    error: rawMaterialsError
+  } = useQuery({
+    queryKey: ['rawMaterials'],
+    queryFn: fetchRawMaterials
+  });
+
+  // Group products by name for the inventory view
+  const groupedProducts = React.useMemo(() => {
+    return groupProductsByName(products);
+  }, [products]);
+
   // Extract unique product types from existing products
   const uniqueProductTypes = React.useMemo(() => {
     if (!Array.isArray(products)) return [];
@@ -99,6 +145,18 @@ const FinishedProducts = () => {
         )
       : products;
   }, [products, searchTerm]);
+
+  // Filter grouped products based on search term
+  const filteredGroupedProducts = React.useMemo(() => {
+    if (!Array.isArray(groupedProducts)) return [];
+    
+    return searchTerm 
+      ? groupedProducts.filter((product: any) => 
+          product.name?.toLowerCase().includes(searchTerm.toLowerCase()) || 
+          (product.staff_name && product.staff_name.toLowerCase().includes(searchTerm.toLowerCase()))
+        )
+      : groupedProducts;
+  }, [groupedProducts, searchTerm]);
 
   // Add Product Mutation
   const addProductMutation = useMutation({
@@ -149,9 +207,18 @@ const FinishedProducts = () => {
       return;
     }
     
-    const materialName = material === 'gold24k' ? 'Gold 24K' : 
-                        material === 'gold22k' ? 'Gold 22K' : 'Silver 999';
+    // Find the selected raw material
+    const selectedMaterial = rawMaterials.find((m: any) => m.id.toString() === material);
+    if (!selectedMaterial) {
+      toast({
+        title: "Material not found",
+        description: "Selected material could not be found.",
+        variant: "destructive"
+      });
+      return;
+    }
     
+    const materialName = selectedMaterial.name;
     const finalProductType = customProductType || productType;
     
     // Prepare data for receipt
@@ -209,9 +276,18 @@ const FinishedProducts = () => {
       return;
     }
     
-    const materialName = material === 'gold24k' ? 'Gold 24K' : 
-                        material === 'gold22k' ? 'Gold 22K' : 'Silver 999';
+    // Find the selected raw material
+    const selectedMaterial = rawMaterials.find((m: any) => m.id.toString() === material);
+    if (!selectedMaterial) {
+      toast({
+        title: "Material not found",
+        description: "Selected material could not be found.",
+        variant: "destructive"
+      });
+      return;
+    }
     
+    const materialName = selectedMaterial.name;
     const finalProductType = customProductType || productType;
     
     // Create the product data
@@ -233,10 +309,6 @@ const FinishedProducts = () => {
   // Function to handle add product button
   const handleAddProduct = () => {
     setActiveTab('receive');
-    // Open the receive tab
-    document.querySelector('[data-state="inactive"][value="receive"]')?.dispatchEvent(
-      new MouseEvent('click', { bubbles: true })
-    );
   };
 
   // Handle tab change
@@ -292,7 +364,7 @@ const FinishedProducts = () => {
                   <div className="py-8 text-center text-red-500">
                     Error loading products. Please try again.
                   </div>
-                ) : filteredProducts.length === 0 ? (
+                ) : filteredGroupedProducts.length === 0 ? (
                   <div className="py-8 text-center text-muted-foreground">
                     No products found. Add products by clicking the "Add Product" button.
                   </div>
@@ -302,19 +374,17 @@ const FinishedProducts = () => {
                       <thead>
                         <tr className="bg-muted/50">
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Product</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Weight</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Received Date</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Total Weight</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Count</th>
                           <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Action</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border bg-background">
-                        {filteredProducts.map((product: any) => (
-                          <tr key={product.id}>
+                        {filteredGroupedProducts.map((product: any) => (
+                          <tr key={product.name}>
                             <td className="px-4 py-3 text-sm">{product.name}</td>
                             <td className="px-4 py-3 text-sm">{product.weight} {product.unit}</td>
-                            <td className="px-4 py-3 text-sm">{new Date(product.received_date).toLocaleDateString()}</td>
-                            <td className="px-4 py-3 text-sm">{product.staff_name || "Unknown"}</td>
+                            <td className="px-4 py-3 text-sm">{product.count}</td>
                             <td className="px-4 py-3 text-right">
                               <Button variant="ghost" size="sm" className="h-8 gap-1">
                                 View Details
@@ -401,15 +471,25 @@ const FinishedProducts = () => {
                   
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label htmlFor="material">Material</Label>
+                      <Label htmlFor="material">Raw Material</Label>
                       <Select value={material} onValueChange={setMaterial}>
                         <SelectTrigger id="material">
-                          <SelectValue placeholder="Select material" />
+                          <SelectValue placeholder="Select raw material" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="gold24k">Gold 24K</SelectItem>
-                          <SelectItem value="gold22k">Gold 22K</SelectItem>
-                          <SelectItem value="silver">Silver 999</SelectItem>
+                          {rawMaterialsLoading ? (
+                            <SelectItem value="loading">Loading...</SelectItem>
+                          ) : rawMaterialsError ? (
+                            <SelectItem value="error">Error loading materials</SelectItem>
+                          ) : rawMaterials.length === 0 ? (
+                            <SelectItem value="none">No materials available</SelectItem>
+                          ) : (
+                            rawMaterials.map((m: any) => (
+                              <SelectItem key={m.id} value={m.id.toString()}>
+                                {m.name} ({m.weight} {m.unit})
+                              </SelectItem>
+                            ))
+                          )}
                         </SelectContent>
                       </Select>
                     </div>

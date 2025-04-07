@@ -1,3 +1,4 @@
+
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import psycopg2
@@ -201,16 +202,27 @@ def get_raw_material(material_id):
 @app.route('/api/raw-materials', methods=['POST'])
 def add_raw_material():
     data = request.json
+    print("Received raw material data:", data)  # Debug print
+    
+    # Check for required fields
+    required_fields = ['name', 'weight', 'unit', 'receivedDate']
+    for field in required_fields:
+        if field not in data:
+            return jsonify({"error": f"Missing required field: {field}"}), 400
     
     conn = get_db_connection()
     cur = conn.cursor(cursor_factory=RealDictCursor)
     
-    cur.execute(
-        'INSERT INTO raw_material (name, weight, unit, purity, received_date, supplier) VALUES (%s, %s, %s, %s, %s, %s) RETURNING *',
-        (data['name'], float(data['weight']), data['unit'], data.get('purity'), 
-         datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('supplier'))
-    )
-    new_material = cur.fetchone()
+    try:
+        cur.execute(
+            'INSERT INTO raw_material (name, weight, unit, purity, received_date, supplier) VALUES (%s, %s, %s, %s, %s, %s) RETURNING *',
+            (data['name'], float(data['weight']), data['unit'], data.get('purity'), 
+             datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('supplier'))
+        )
+        new_material = cur.fetchone()
+    except Exception as e:
+        conn.close()
+        return jsonify({"error": str(e)}), 500
     
     cur.close()
     conn.close()
