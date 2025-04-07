@@ -235,7 +235,7 @@ def add_raw_material():
     print("Received raw material data:", data)  # Debug print
     
     # Checking for the right field names
-    required_fields = ['name', 'quantity', 'unit', 'receivedDate']
+    required_fields = ['name', 'weight', 'unit', 'receivedDate']
     for field in required_fields:
         if field not in data:
             return jsonify({"error": f"Missing required field: {field}"}), 400
