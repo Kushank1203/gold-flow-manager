@@ -17,7 +17,7 @@ interface RawMaterial {
   name: string;
   quantity: number;
   unit: string;
-  purchaseDate: string;
+  receivedDate: string;
 }
 
 interface Staff {
@@ -148,7 +148,7 @@ const RawMaterials = () => {
         name: materialData.name,
         weight: materialData.quantity,
         unit: materialData.unit,
-        purchaseDate: materialData.purchaseDate
+        receivedDate: materialData.receivedDate
       };
       
       const response = await fetch('http://localhost:5000/api/raw-materials', {
@@ -222,7 +222,7 @@ const RawMaterials = () => {
       name: newMaterialName,
       quantity: parseFloat(newMaterialQuantity),
       unit: newMaterialUnit,
-      purchaseDate: today
+      receivedDate: today
     });
   };
 
@@ -466,7 +466,7 @@ const RawMaterials = () => {
                           <tr key={material.id}>
                             <td className="px-4 py-3 text-sm">{material.name}</td>
                             <td className="px-4 py-3 text-sm">{material.quantity} {material.unit}</td>
-                            <td className="px-4 py-3 text-sm">{material.purchaseDate}</td>
+                            <td className="px-4 py-3 text-sm">{material.receivedDate}</td>
                             <td className="px-4 py-3 text-right">
                               <Button 
                                 variant="ghost" 
