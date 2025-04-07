@@ -95,6 +95,84 @@ Authorized Signature: _______________
   `;
 };
 
+// Function to generate gold balls receipt with copy designation
+export const generateGoldBallsReceipt = (data: {
+  staff: string;
+  rawMaterial: string;
+  quantity: number;
+  weight: number;
+  unit: string;
+  date: string;
+  notes?: string;
+}, isCopy: boolean = false): string => {
+  const receiptNumber = generateReceiptNumber();
+  const dateTime = formatDateTime();
+  
+  return `
+===========================================
+            RATNARAJ CNC
+===========================================
+GOLD BALLS RECEIPT ${isCopy ? '(COPY)' : '(ORIGINAL)'}
+===========================================
+Receipt No: ${receiptNumber}
+Date & Time: ${dateTime}
+-------------------------------------------
+Staff: ${data.staff}
+From Material: ${data.rawMaterial}
+Quantity: ${data.quantity} balls
+Weight: ${data.weight} ${data.unit}
+Production Date: ${data.date}
+${data.notes ? `Notes: ${data.notes}` : ''}
+-------------------------------------------
+${isCopy ? 'Staff Copy' : 'Office Copy'}
+
+Received By: ________________________
+
+Authorized Signature: _______________
+===========================================
+  `;
+};
+
+// Function to generate designed balls receipt with copy designation
+export const generateDesignedBallsReceipt = (data: {
+  staff: string;
+  goldBalls: string;
+  designType: string;
+  quantity: number;
+  weight: number;
+  unit: string;
+  date: string;
+  notes?: string;
+}, isCopy: boolean = false): string => {
+  const receiptNumber = generateReceiptNumber();
+  const dateTime = formatDateTime();
+  
+  return `
+===========================================
+            RATNARAJ CNC
+===========================================
+DESIGNED BALLS RECEIPT ${isCopy ? '(COPY)' : '(ORIGINAL)'}
+===========================================
+Receipt No: ${receiptNumber}
+Date & Time: ${dateTime}
+-------------------------------------------
+Staff: ${data.staff}
+Gold Balls: ${data.goldBalls}
+Design Type: ${data.designType}
+Quantity: ${data.quantity} balls
+Weight: ${data.weight} ${data.unit}
+Production Date: ${data.date}
+${data.notes ? `Notes: ${data.notes}` : ''}
+-------------------------------------------
+${isCopy ? 'Staff Copy' : 'Office Copy'}
+
+Received By: ________________________
+
+Authorized Signature: _______________
+===========================================
+  `;
+};
+
 // Function to generate finished product receipt with copy designation
 export const generateFinishedProductReceipt = (data: {
   staff: string;
@@ -123,6 +201,44 @@ ${data.material ? `Material: ${data.material}` : ''}
 Weight: ${data.weight} ${data.unit}
 Received Date: ${data.date}
 ${data.notes ? `Quality Notes: ${data.notes}` : ''}
+-------------------------------------------
+${isCopy ? 'Staff Copy' : 'Office Copy'}
+
+Received By: ________________________
+
+Authorized Signature: _______________
+===========================================
+  `;
+};
+
+// Function to generate mala (gold chain) receipt with copy designation
+export const generateMalaReceipt = (data: {
+  staff: string;
+  designedBalls: string;
+  quantity: number;
+  weight: number;
+  unit: string;
+  date: string;
+  notes?: string;
+}, isCopy: boolean = false): string => {
+  const receiptNumber = generateReceiptNumber();
+  const dateTime = formatDateTime();
+  
+  return `
+===========================================
+            RATNARAJ CNC
+===========================================
+MALA (GOLD CHAIN) RECEIPT ${isCopy ? '(COPY)' : '(ORIGINAL)'}
+===========================================
+Receipt No: ${receiptNumber}
+Date & Time: ${dateTime}
+-------------------------------------------
+Staff: ${data.staff}
+From Designed Balls: ${data.designedBalls}
+Quantity: ${data.quantity} chains
+Weight: ${data.weight} ${data.unit}
+Production Date: ${data.date}
+${data.notes ? `Notes: ${data.notes}` : ''}
 -------------------------------------------
 ${isCopy ? 'Staff Copy' : 'Office Copy'}
 
@@ -175,7 +291,7 @@ Authorized Signature: _______________
 
 // Main function to print a receipt with multiple copies
 export const printReceipt = async (
-  type: 'raw-materials' | 'finished-product' | 'sale',
+  type: 'raw-materials' | 'finished-product' | 'sale' | 'gold-balls' | 'designed-balls' | 'mala',
   data: any
 ): Promise<boolean> => {
   try {
@@ -192,6 +308,15 @@ export const printReceipt = async (
     } else if (type === 'sale') {
       originalReceipt = generateSalesReceipt(data, false);
       copyReceipt = generateSalesReceipt(data, true);
+    } else if (type === 'gold-balls') {
+      originalReceipt = generateGoldBallsReceipt(data, false);
+      copyReceipt = generateGoldBallsReceipt(data, true);
+    } else if (type === 'designed-balls') {
+      originalReceipt = generateDesignedBallsReceipt(data, false);
+      copyReceipt = generateDesignedBallsReceipt(data, true);
+    } else if (type === 'mala') {
+      originalReceipt = generateMalaReceipt(data, false);
+      copyReceipt = generateMalaReceipt(data, true);
     }
     
     if (!originalReceipt || !copyReceipt) {

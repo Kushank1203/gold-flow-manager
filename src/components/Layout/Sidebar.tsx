@@ -1,121 +1,188 @@
 
-import React from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { cn } from '@/lib/utils';
-import { 
-  LayoutDashboard, 
-  ArrowDownToLine, 
-  ArrowUpFromLine, 
-  ShoppingCart,
-  Settings,
-  Users
-} from 'lucide-react';
+import React from "react";
+import { NavLink } from "react-router-dom";
+import { cn } from "@/lib/utils";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { useMediaQuery } from "@/hooks/use-mobile";
+import { Loader2, X } from "lucide-react";
+import {
+  Sheet,
+  SheetContent,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import {
+  Home,
+  Package,
+  Users,
+  ShoppingBag,
+  UserCircle2,
+  FileBarChart2,
+  Menu,
+  Layers,
+  CircleDollarSign,
+  Factory,
+  CircleDot,
+  Paintbrush,
+  Link,
+} from "lucide-react";
 
-interface SidebarItemProps {
-  icon: React.ReactNode;
-  label: string;
-  href: string;
-  isActive: boolean;
+import { useLocation } from "react-router-dom";
+
+interface SidebarProps {
+  mobileSidebarOpen?: boolean;
+  setMobileSidebarOpen?: React.Dispatch<React.SetStateAction<boolean>>;
+  desktopMode?: boolean;
 }
 
-const SidebarItem = ({ icon, label, href, isActive }: SidebarItemProps) => {
-  return (
-    <Link 
-      to={href}
-      className={cn(
-        "flex items-center gap-3 px-3 py-2 rounded-md transition-colors",
-        isActive 
-          ? "bg-sidebar-accent text-gold" 
-          : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-gold-light"
-      )}
-    >
-      {React.cloneElement(icon as React.ReactElement, { 
-        className: cn("h-5 w-5", isActive ? "text-gold" : "text-sidebar-foreground"),
-        strokeWidth: 2
-      })}
-      <span>{label}</span>
-    </Link>
-  );
-};
-
-export function Sidebar() {
+export function Sidebar({
+  mobileSidebarOpen,
+  setMobileSidebarOpen,
+  desktopMode,
+}: SidebarProps) {
+  const isDesktop = useMediaQuery("(min-width: 768px)");
   const location = useLocation();
-  const currentPath = location.pathname;
 
-  const sidebarItems = [
+  const mainNavItems = [
     {
-      icon: <LayoutDashboard />,
-      label: "Dashboard",
+      title: "Dashboard",
       href: "/dashboard",
+      icon: <Home className="h-5 w-5" />,
     },
     {
-      icon: <ArrowDownToLine />,
-      label: "Raw Materials",
+      title: "Raw Materials",
       href: "/raw-materials",
+      icon: <Package className="h-5 w-5" />,
     },
     {
-      icon: <ArrowUpFromLine />,
-      label: "Finished Products",
+      title: "Gold Balls",
+      href: "/gold-balls",
+      icon: <CircleDot className="h-5 w-5" />,
+    },
+    {
+      title: "Designed Balls",
+      href: "/designed-balls",
+      icon: <Paintbrush className="h-5 w-5" />,
+    },
+    {
+      title: "Gold Chains",
+      href: "/gold-chains",
+      icon: <Link className="h-5 w-5" />,
+    },
+    {
+      title: "Finished Products",
       href: "/finished-products",
+      icon: <Layers className="h-5 w-5" />,
     },
     {
-      icon: <ShoppingCart />,
-      label: "Sales",
+      title: "Sales",
       href: "/sales",
+      icon: <ShoppingBag className="h-5 w-5" />,
     },
     {
-      icon: <Users />,
-      label: "Staff",
+      title: "Staff",
       href: "/staff",
+      icon: <Users className="h-5 w-5" />,
     },
     {
-      icon: <Users />,
-      label: "Customers",
+      title: "Customers",
       href: "/customers",
-    },
-    {
-      icon: <Settings />,
-      label: "Settings",
-      href: "/settings",
+      icon: <UserCircle2 className="h-5 w-5" />,
     },
   ];
 
-  return (
-    <div className="h-full w-64 bg-sidebar flex flex-col border-r border-sidebar-border">
-      <div className="p-4">
-        <div className="flex items-center gap-2 mb-8">
-          <div className="h-8 w-8 rounded-full gold-gradient"></div>
-          <h1 className="text-xl font-heading font-semibold text-gold">
-            Gold Flow
-          </h1>
-        </div>
-        
-        <div className="space-y-1">
-          {sidebarItems.map((item) => (
-            <SidebarItem
-              key={item.href}
-              icon={item.icon}
-              label={item.label}
-              href={item.href}
-              isActive={
-                item.href === "/"
-                  ? currentPath === "/"
-                  : currentPath.startsWith(item.href)
-              }
-            />
-          ))}
-        </div>
-      </div>
-      
-      <div className="mt-auto p-4 border-t border-sidebar-border">
-        <div className="flex items-center gap-3">
-          <div className="h-8 w-8 rounded-full bg-sidebar-accent"></div>
-          <div>
-            <p className="text-sm font-medium text-sidebar-foreground">Admin User</p>
-            <p className="text-xs text-sidebar-foreground/70">admin@goldflow.com</p>
-          </div>
-        </div>
-      </div>
+  const isActive = (path: string) => {
+    return location.pathname === path;
+  };
+
+  const handleNavItemClick = () => {
+    if (setMobileSidebarOpen && !isDesktop) {
+      setMobileSidebarOpen(false);
+    }
+  };
+
+  const navigation = (
+    <div className="flex flex-col gap-2 py-2">
+      {mainNavItems.map((item) => (
+        <NavLink
+          key={item.href}
+          to={item.href}
+          onClick={handleNavItemClick}
+          className={({ isActive }) =>
+            cn(
+              "flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-all hover:text-primary",
+              isActive
+                ? "bg-muted text-primary font-medium"
+                : "text-muted-foreground"
+            )
+          }
+        >
+          {item.icon}
+          <span>{item.title}</span>
+        </NavLink>
+      ))}
     </div>
   );
+
+  if (desktopMode) {
+    return <div className="w-[220px]">{navigation}</div>;
+  }
+
+  return (
+    <>
+      {!isDesktop && (
+        <div className="flex items-center gap-2 p-4">
+          <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
+            <SheetTrigger asChild>
+              <button
+                className="inline-flex items-center justify-center whitespace-nowrap rounded-md p-2 text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground"
+                onClick={() => setMobileSidebarOpen?.((prev) => !prev)}
+              >
+                <Menu className="h-5 w-5" />
+                <span className="sr-only">Toggle Menu</span>
+              </button>
+            </SheetTrigger>
+            <SheetContent side="left" className="w-[270px] sm:w-[350px] pr-0">
+              <div className="px-2 py-1.5">
+                <div className="flex items-center justify-between mb-2">
+                  <h2 className="text-xl font-semibold tracking-tight">
+                    Gold Flow Manager
+                  </h2>
+                  <button
+                    className="inline-flex items-center justify-center rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                    onClick={() => setMobileSidebarOpen?.(false)}
+                  >
+                    <X className="h-5 w-5" />
+                    <span className="sr-only">Close</span>
+                  </button>
+                </div>
+                <ScrollArea className="h-[calc(100vh-5rem)]">
+                  {navigation}
+                </ScrollArea>
+              </div>
+            </SheetContent>
+          </Sheet>
+          <div className="flex-1 flex items-center gap-2">
+            <Factory className="h-5 w-5 text-primary" />
+            <h1 className="text-base font-bold">Gold Flow Manager</h1>
+          </div>
+        </div>
+      )}
+
+      {isDesktop && (
+        <div className="h-full w-[220px] flex-col border-r bg-background hidden md:flex">
+          <div className="flex h-14 items-center border-b px-4">
+            <div className="flex items-center gap-2 font-semibold">
+              <Factory className="h-6 w-6 text-primary" />
+              <span>Gold Flow Manager</span>
+            </div>
+          </div>
+          <ScrollArea className="flex-1 pt-2 pr-4 pb-6 pl-4">
+            {navigation}
+          </ScrollArea>
+        </div>
+      )}
+    </>
+  );
 }
+
+export default Sidebar;

@@ -1,4 +1,3 @@
-
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import psycopg2
@@ -51,7 +50,35 @@ def init_db():
         unit VARCHAR(10) NOT NULL,
         purity VARCHAR(50),
         received_date DATE NOT NULL,
-        supplier VARCHAR(100)
+        supplier VARCHAR(100),
+        material_type VARCHAR(50) NOT NULL DEFAULT 'langdi'
+    )
+    ''')
+    
+    cur.execute('''
+    CREATE TABLE IF NOT EXISTS gold_balls (
+        id SERIAL PRIMARY KEY,
+        raw_material_id INTEGER REFERENCES raw_material(id),
+        quantity INTEGER NOT NULL,
+        weight FLOAT NOT NULL,
+        unit VARCHAR(10) NOT NULL,
+        produced_date DATE NOT NULL,
+        staff_id INTEGER REFERENCES staff(id),
+        notes TEXT
+    )
+    ''')
+    
+    cur.execute('''
+    CREATE TABLE IF NOT EXISTS designed_balls (
+        id SERIAL PRIMARY KEY,
+        gold_balls_id INTEGER REFERENCES gold_balls(id),
+        design_type VARCHAR(100) NOT NULL,
+        quantity INTEGER NOT NULL,
+        weight FLOAT NOT NULL,
+        unit VARCHAR(10) NOT NULL,
+        produced_date DATE NOT NULL,
+        staff_id INTEGER REFERENCES staff(id),
+        notes TEXT
     )
     ''')
     
@@ -62,7 +89,10 @@ def init_db():
         weight FLOAT NOT NULL,
         unit VARCHAR(10) NOT NULL,
         received_date DATE NOT NULL,
-        staff_id INTEGER REFERENCES staff(id)
+        staff_id INTEGER REFERENCES staff(id),
+        product_type VARCHAR(50) NOT NULL DEFAULT 'general',
+        source_id INTEGER,
+        source_type VARCHAR(50)
     )
     ''')
     
@@ -204,8 +234,8 @@ def add_raw_material():
     data = request.json
     print("Received raw material data:", data)  # Debug print
     
-    # Check for required fields
-    required_fields = ['name', 'weight', 'unit', 'receivedDate']
+    # Checking for the right field names
+    required_fields = ['name', 'quantity', 'unit', 'receivedDate']
     for field in required_fields:
         if field not in data:
             return jsonify({"error": f"Missing required field: {field}"}), 400
@@ -214,10 +244,11 @@ def add_raw_material():
     cur = conn.cursor(cursor_factory=RealDictCursor)
     
     try:
+        material_type = data.get('materialType', 'langdi')
         cur.execute(
-            'INSERT INTO raw_material (name, weight, unit, purity, received_date, supplier) VALUES (%s, %s, %s, %s, %s, %s) RETURNING *',
-            (data['name'], float(data['weight']), data['unit'], data.get('purity'), 
-             datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('supplier'))
+            'INSERT INTO raw_material (name, weight, unit, purity, received_date, supplier, material_type) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *',
+            (data['name'], float(data['quantity']), data['unit'], data.get('purity'), 
+             datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('supplier'), material_type)
         )
         new_material = cur.fetchone()
     except Exception as e:
@@ -237,9 +268,9 @@ def update_raw_material(material_id):
     cur = conn.cursor(cursor_factory=RealDictCursor)
     
     cur.execute(
-        'UPDATE raw_material SET name = %s, weight = %s, unit = %s, purity = %s, received_date = %s, supplier = %s WHERE id = %s RETURNING *',
-        (data['name'], float(data['weight']), data['unit'], data.get('purity'),
-         datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('supplier'), material_id)
+        'UPDATE raw_material SET name = %s, weight = %s, unit = %s, purity = %s, received_date = %s, supplier = %s, material_type = %s WHERE id = %s RETURNING *',
+        (data['name'], float(data['quantity']), data['unit'], data.get('purity'),
+         datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('supplier'), data.get('materialType', 'langdi'), material_id)
     )
     updated_material = cur.fetchone()
     
@@ -266,6 +297,110 @@ def delete_raw_material(material_id):
         return jsonify({"error": "Material not found"}), 404
         
     return jsonify({"message": "Raw material deleted successfully"}), 200
+
+# Routes for Gold Balls API
+@app.route('/api/gold-balls', methods=['GET'])
+def get_all_gold_balls():
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('''
+        SELECT gb.*, s.name as staff_name, rm.name as raw_material_name 
+        FROM gold_balls gb 
+        LEFT JOIN staff s ON gb.staff_id = s.id
+        LEFT JOIN raw_material rm ON gb.raw_material_id = rm.id
+    ''')
+    gold_balls = cur.fetchall()
+    cur.close()
+    conn.close()
+    return jsonify(gold_balls)
+
+@app.route('/api/gold-balls', methods=['POST'])
+def add_gold_balls():
+    data = request.json
+    
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    try:
+        cur.execute(
+            'INSERT INTO gold_balls (raw_material_id, quantity, weight, unit, produced_date, staff_id, notes) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *',
+            (data['rawMaterialId'], data['quantity'], float(data['weight']), data['unit'],
+             datetime.fromisoformat(data['producedDate'].split('T')[0]), data['staffId'], data.get('notes'))
+        )
+        new_gold_balls = cur.fetchone()
+        
+        # Get staff name and raw material name
+        if new_gold_balls:
+            cur.execute('SELECT name FROM staff WHERE id = %s', (new_gold_balls['staff_id'],))
+            staff = cur.fetchone()
+            if staff:
+                new_gold_balls['staff_name'] = staff['name']
+                
+            cur.execute('SELECT name FROM raw_material WHERE id = %s', (new_gold_balls['raw_material_id'],))
+            raw_material = cur.fetchone()
+            if raw_material:
+                new_gold_balls['raw_material_name'] = raw_material['name']
+                
+    except Exception as e:
+        conn.close()
+        return jsonify({"error": str(e)}), 500
+    
+    cur.close()
+    conn.close()
+    
+    return jsonify(new_gold_balls), 201
+
+# Routes for Designed Balls API
+@app.route('/api/designed-balls', methods=['GET'])
+def get_all_designed_balls():
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('''
+        SELECT db.*, s.name as staff_name, gb.quantity as gold_balls_quantity
+        FROM designed_balls db 
+        LEFT JOIN staff s ON db.staff_id = s.id
+        LEFT JOIN gold_balls gb ON db.gold_balls_id = gb.id
+    ''')
+    designed_balls = cur.fetchall()
+    cur.close()
+    conn.close()
+    return jsonify(designed_balls)
+
+@app.route('/api/designed-balls', methods=['POST'])
+def add_designed_balls():
+    data = request.json
+    
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    try:
+        cur.execute(
+            'INSERT INTO designed_balls (gold_balls_id, design_type, quantity, weight, unit, produced_date, staff_id, notes) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING *',
+            (data['goldBallsId'], data['designType'], data['quantity'], float(data['weight']), data['unit'],
+             datetime.fromisoformat(data['producedDate'].split('T')[0]), data['staffId'], data.get('notes'))
+        )
+        new_designed_balls = cur.fetchone()
+        
+        # Get staff name and gold balls info
+        if new_designed_balls:
+            cur.execute('SELECT name FROM staff WHERE id = %s', (new_designed_balls['staff_id'],))
+            staff = cur.fetchone()
+            if staff:
+                new_designed_balls['staff_name'] = staff['name']
+                
+            cur.execute('SELECT quantity FROM gold_balls WHERE id = %s', (new_designed_balls['gold_balls_id'],))
+            gold_balls = cur.fetchone()
+            if gold_balls:
+                new_designed_balls['gold_balls_quantity'] = gold_balls['quantity']
+                
+    except Exception as e:
+        conn.close()
+        return jsonify({"error": str(e)}), 500
+    
+    cur.close()
+    conn.close()
+    
+    return jsonify(new_designed_balls), 201
 
 # Routes for Finished Products API
 @app.route('/api/finished-products', methods=['GET'])
@@ -308,70 +443,56 @@ def add_finished_product():
     conn = get_db_connection()
     cur = conn.cursor(cursor_factory=RealDictCursor)
     
-    cur.execute(
-        'INSERT INTO finished_product (name, weight, unit, received_date, staff_id) VALUES (%s, %s, %s, %s, %s) RETURNING *',
-        (data['name'], float(data['weight']), data['unit'],
-         datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('staffId'))
-    )
-    new_product = cur.fetchone()
-    
-    # Get staff name if staff_id is provided
-    if new_product['staff_id']:
-        cur.execute('SELECT name FROM staff WHERE id = %s', (new_product['staff_id'],))
-        staff = cur.fetchone()
-        if staff:
-            new_product['staff_name'] = staff['name']
+    try:
+        cur.execute(
+            'INSERT INTO finished_product (name, weight, unit, received_date, staff_id, product_type, source_id, source_type) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING *',
+            (data['name'], float(data['weight']), data['unit'],
+             datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('staffId'),
+             data.get('productType', 'general'), data.get('sourceId'), data.get('sourceType'))
+        )
+        new_product = cur.fetchone()
+        
+        # Get staff name if staff_id is provided
+        if new_product['staff_id']:
+            cur.execute('SELECT name FROM staff WHERE id = %s', (new_product['staff_id'],))
+            staff = cur.fetchone()
+            if staff:
+                new_product['staff_name'] = staff['name']
+    except Exception as e:
+        conn.close()
+        return jsonify({"error": str(e)}), 500
     
     cur.close()
     conn.close()
     
     return jsonify(new_product), 201
 
-@app.route('/api/finished-products/<int:product_id>', methods=['PUT'])
-def update_finished_product(product_id):
-    data = request.json
-    
-    conn = get_db_connection()
-    cur = conn.cursor(cursor_factory=RealDictCursor)
-    
-    cur.execute(
-        'UPDATE finished_product SET name = %s, weight = %s, unit = %s, received_date = %s, staff_id = %s WHERE id = %s RETURNING *',
-        (data['name'], float(data['weight']), data['unit'],
-         datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('staffId'), product_id)
-    )
-    updated_product = cur.fetchone()
-    
-    if updated_product:
-        # Get staff name if staff_id is provided
-        if updated_product['staff_id']:
-            cur.execute('SELECT name FROM staff WHERE id = %s', (updated_product['staff_id'],))
-            staff = cur.fetchone()
-            if staff:
-                updated_product['staff_name'] = staff['name']
-    
-    cur.close()
-    conn.close()
-    
-    if updated_product is None:
-        return jsonify({"error": "Product not found"}), 404
-        
-    return jsonify(updated_product)
+# Additional endpoints for the manufacturing workflow
+@app.route('/api/workflow/material-types', methods=['GET'])
+def get_material_types():
+    return jsonify([
+        {"id": "langdi", "name": "Langdi (Gold Bar)"},
+        {"id": "gold_balls", "name": "Gold Balls"},
+        {"id": "designed_balls", "name": "Designed Gold Balls"}
+    ])
 
-@app.route('/api/finished-products/<int:product_id>', methods=['DELETE'])
-def delete_finished_product(product_id):
-    conn = get_db_connection()
-    cur = conn.cursor()
-    
-    cur.execute('DELETE FROM finished_product WHERE id = %s', (product_id,))
-    deleted = cur.rowcount > 0
-    
-    cur.close()
-    conn.close()
-    
-    if not deleted:
-        return jsonify({"error": "Product not found"}), 404
-        
-    return jsonify({"message": "Finished product deleted successfully"}), 200
+@app.route('/api/workflow/design-types', methods=['GET'])
+def get_design_types():
+    return jsonify([
+        {"id": "plain", "name": "Plain"},
+        {"id": "engraved", "name": "Engraved"},
+        {"id": "textured", "name": "Textured"},
+        {"id": "filigree", "name": "Filigree"},
+        {"id": "meenakari", "name": "Meenakari"}
+    ])
+
+@app.route('/api/workflow/product-types', methods=['GET'])
+def get_product_types():
+    return jsonify([
+        {"id": "gold_balls", "name": "Gold Balls"},
+        {"id": "designed_balls", "name": "Designed Balls"},
+        {"id": "mala", "name": "Gold Chain (Mala)"}
+    ])
 
 # Routes for Sales API
 @app.route('/api/sales', methods=['GET'])

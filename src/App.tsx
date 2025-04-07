@@ -1,40 +1,55 @@
 
-import { Toaster } from "@/components/ui/toaster";
-import { Toaster as Sonner } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import Index from "./pages/Index";
-import Dashboard from "./pages/Dashboard";
-import RawMaterials from "./pages/RawMaterials";
-import FinishedProducts from "./pages/FinishedProducts";
-import Sales from "./pages/Sales";
-import Staff from "./pages/Staff";
-import Customers from "./pages/Customers";
-import NotFound from "./pages/NotFound";
+import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Toaster } from '@/components/ui/toaster';
+import { ThemeProvider } from '@/components/ui/theme-provider';
 
-const queryClient = new QueryClient();
+// Import pages
+import Dashboard from '@/pages/Dashboard';
+import RawMaterials from '@/pages/RawMaterials';
+import Staff from '@/pages/Staff';
+import FinishedProducts from '@/pages/FinishedProducts';
+import Sales from '@/pages/Sales';
+import Customers from '@/pages/Customers';
+import GoldBalls from '@/pages/GoldBalls';
+import DesignedBalls from '@/pages/DesignedBalls';
+import GoldChains from '@/pages/GoldChains';
+import NotFound from '@/pages/NotFound';
+import Index from '@/pages/Index';
 
-const App = () => (
-  <QueryClientProvider client={queryClient}>
-    <TooltipProvider>
-      <Toaster />
-      <Sonner />
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Index />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/raw-materials" element={<RawMaterials />} />
-          <Route path="/finished-products" element={<FinishedProducts />} />
-          <Route path="/sales" element={<Sales />} />
-          <Route path="/staff" element={<Staff />} />
-          <Route path="/customers" element={<Customers />} />
-          {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </BrowserRouter>
-    </TooltipProvider>
-  </QueryClientProvider>
-);
+// Create a react-query client
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+function App() {
+  return (
+    <ThemeProvider defaultTheme="light" storageKey="gold-flow-theme">
+      <QueryClientProvider client={queryClient}>
+        <Router>
+          <Routes>
+            <Route path="/" element={<Index />} />
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/raw-materials" element={<RawMaterials />} />
+            <Route path="/staff" element={<Staff />} />
+            <Route path="/finished-products" element={<FinishedProducts />} />
+            <Route path="/gold-balls" element={<GoldBalls />} />
+            <Route path="/designed-balls" element={<DesignedBalls />} />
+            <Route path="/gold-chains" element={<GoldChains />} />
+            <Route path="/sales" element={<Sales />} />
+            <Route path="/customers" element={<Customers />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+          <Toaster />
+        </Router>
+      </QueryClientProvider>
+    </ThemeProvider>
+  );
+}
 
 export default App;
