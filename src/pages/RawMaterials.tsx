@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -29,7 +28,6 @@ interface Staff {
   joinDate: string;
 }
 
-// API functions
 const fetchRawMaterials = async (): Promise<RawMaterial[]> => {
   const response = await fetch('http://localhost:5000/api/raw-materials');
   if (!response.ok) {
@@ -67,7 +65,7 @@ const issueMaterial = async (issueData: {
   staffId: number;
   quantity: number;
   unit: string;
-  expectedReturnDate?: string;
+  issueDate?: string;
   notes?: string;
 }): Promise<any> => {
   const response = await fetch('http://localhost:5000/api/raw-materials/issue', {
@@ -91,10 +89,9 @@ const RawMaterials = () => {
   const [selectedStaff, setSelectedStaff] = useState('');
   const [quantity, setQuantity] = useState('');
   const [unit, setUnit] = useState('g');
-  const [expectedReturn, setExpectedReturn] = useState('');
+  const [issueDate, setIssueDate] = useState('');
   const [notes, setNotes] = useState('');
   
-  // New Material form state
   const [newMaterialName, setNewMaterialName] = useState('');
   const [newMaterialQuantity, setNewMaterialQuantity] = useState('');
   const [newMaterialUnit, setNewMaterialUnit] = useState('g');
@@ -103,7 +100,6 @@ const RawMaterials = () => {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   
-  // Fetch raw materials with React Query
   const { 
     data: materials = [], 
     isLoading: materialsLoading, 
@@ -125,7 +121,6 @@ const RawMaterials = () => {
     }
   });
 
-  // Fetch staff with React Query
   const { 
     data: staff = [], 
     isLoading: staffLoading, 
@@ -147,16 +142,35 @@ const RawMaterials = () => {
     }
   });
 
-  // Add new material mutation
   const addMaterialMutation = useMutation({
-    mutationFn: addRawMaterial,
+    mutationFn: async (materialData: Omit<RawMaterial, 'id'>) => {
+      const apiData = {
+        name: materialData.name,
+        weight: materialData.quantity,
+        unit: materialData.unit,
+        purchaseDate: materialData.purchaseDate
+      };
+      
+      const response = await fetch('http://localhost:5000/api/raw-materials', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(apiData),
+      });
+      
+      if (!response.ok) {
+        throw new Error('Failed to add raw material');
+      }
+      
+      return response.json();
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['raw-materials'] });
       toast({
         title: "Success",
         description: "New raw material added successfully.",
       });
-      // Reset form
       setNewMaterialName('');
       setNewMaterialQuantity('');
       setIsAddDialogOpen(false);
@@ -171,7 +185,6 @@ const RawMaterials = () => {
     }
   });
 
-  // Issue material mutation
   const issueMaterialMutation = useMutation({
     mutationFn: issueMaterial,
     onSuccess: () => {
@@ -180,7 +193,6 @@ const RawMaterials = () => {
         title: "Success",
         description: "Material issued successfully to staff.",
       });
-      // Reset form
       handleGenerateReceipt();
       resetIssueForm();
     },
@@ -194,7 +206,6 @@ const RawMaterials = () => {
     }
   });
 
-  // Add new material handler
   const handleAddMaterial = () => {
     if (!newMaterialName || !newMaterialQuantity) {
       toast({
@@ -215,18 +226,15 @@ const RawMaterials = () => {
     });
   };
 
-  // Reset issue form
   const resetIssueForm = () => {
     setSelectedMaterial('');
     setSelectedStaff('');
     setQuantity('');
-    setExpectedReturn('');
+    setIssueDate('');
     setNotes('');
   };
   
-  // Function to handle receipt generation
   const handleGenerateReceipt = () => {
-    // Validate inputs
     if (!selectedMaterial || !selectedStaff || !quantity) {
       toast({
         title: "Missing information",
@@ -257,7 +265,6 @@ const RawMaterials = () => {
       return;
     }
 
-    // Prepare data for receipt
     const receiptData = {
       staff: staffObj.name,
       material: materialObj.name,
@@ -267,7 +274,6 @@ const RawMaterials = () => {
       notes: notes
     };
     
-    // Print the receipt
     printReceipt('raw-materials', receiptData)
       .then(success => {
         if (success) {
@@ -285,9 +291,7 @@ const RawMaterials = () => {
       });
   };
 
-  // Function to handle material issue
   const handleIssueMaterial = () => {
-    // Validate inputs
     if (!selectedMaterial || !selectedStaff || !quantity) {
       toast({
         title: "Missing information",
@@ -297,24 +301,27 @@ const RawMaterials = () => {
       return;
     }
 
-    // Issue material through API
     issueMaterialMutation.mutate({
       materialId: parseInt(selectedMaterial),
       staffId: parseInt(selectedStaff),
       quantity: parseFloat(quantity),
       unit: unit,
-      expectedReturnDate: expectedReturn || undefined,
+      issueDate: issueDate || new Date().toISOString().split('T')[0],
       notes: notes || undefined
     });
   };
 
-  // Filter materials based on search term
   const filteredMaterials = searchTerm 
     ? materials.filter(material => 
         material.name.toLowerCase().includes(searchTerm.toLowerCase())
       )
     : materials;
   
+  useEffect(() => {
+    const today = new Date().toISOString().split('T')[0];
+    setIssueDate(today);
+  }, []);
+
   return (
     <MainLayout>
       <div className="space-y-6">
@@ -561,12 +568,12 @@ const RawMaterials = () => {
                     </div>
                     
                     <div className="space-y-2">
-                      <Label htmlFor="expectedReturn">Expected Return Date</Label>
+                      <Label htmlFor="issueDate">Date of Issue</Label>
                       <Input 
-                        id="expectedReturn" 
+                        id="issueDate" 
                         type="date" 
-                        value={expectedReturn}
-                        onChange={(e) => setExpectedReturn(e.target.value)}
+                        value={issueDate}
+                        onChange={(e) => setIssueDate(e.target.value)}
                       />
                     </div>
                   </div>
