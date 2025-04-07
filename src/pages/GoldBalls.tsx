@@ -7,10 +7,15 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArrowUpFromLine, Plus, Search, Printer, Loader2 } from 'lucide-react';
+import { ArrowUpFromLine, Plus, Search, Printer, Loader2, ArrowDownToLine } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
 import { printReceipt, generateGoldBallsReceipt } from '@/utils/printUtils';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { format } from 'date-fns';
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+import { CalendarIcon } from "lucide-react";
 
 // API functions
 const fetchGoldBalls = async () => {
@@ -44,6 +49,19 @@ const addGoldBalls = async (ballsData: any) => {
   return response.json();
 };
 
+const issueGoldBalls = async (issueData: any) => {
+  const response = await fetch('http://localhost:5000/api/gold-balls/issue', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(issueData),
+  });
+  
+  if (!response.ok) throw new Error('Failed to issue gold balls');
+  return response.json();
+};
+
 // Helper function to group gold balls by raw material and staff
 const groupGoldBallsByMaterial = (goldBalls: any[]) => {
   if (!Array.isArray(goldBalls)) return [];
@@ -62,6 +80,7 @@ const groupGoldBallsByMaterial = (goldBalls: any[]) => {
         key,
         raw_material_name: ball.raw_material_name,
         staff_name: ball.staff_name,
+        name: ball.name || "Unnamed",
         quantity: ball.quantity,
         weight: ball.weight,
         unit: ball.unit,
@@ -82,11 +101,21 @@ const GoldBalls = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStaff, setSelectedStaff] = useState('');
   const [selectedRawMaterial, setSelectedRawMaterial] = useState('');
-  const [quantity, setQuantity] = useState('');
+  const [ballName, setBallName] = useState('');
+  const [receiveDate, setReceiveDate] = useState<Date>(new Date());
+  const [quantity, setQuantity] = useState('1'); // Default to 1
   const [weight, setWeight] = useState('');
   const [unit, setUnit] = useState('g');
   const [notes, setNotes] = useState('');
   const [activeTab, setActiveTab] = useState('inventory');
+  
+  // Issue form states
+  const [selectedBallsToIssue, setSelectedBallsToIssue] = useState('');
+  const [selectedDesignerStaff, setSelectedDesignerStaff] = useState('');
+  const [issueName, setIssueName] = useState('');
+  const [issueDate, setIssueDate] = useState<Date>(new Date());
+  const [issueNotes, setIssueNotes] = useState('');
+  
   const { toast } = useToast();
   const queryClient = useQueryClient();
   
@@ -130,7 +159,8 @@ const GoldBalls = () => {
     return searchTerm 
       ? goldBalls.filter((ball: any) => 
           (ball.raw_material_name && ball.raw_material_name.toLowerCase().includes(searchTerm.toLowerCase())) || 
-          (ball.staff_name && ball.staff_name.toLowerCase().includes(searchTerm.toLowerCase()))
+          (ball.staff_name && ball.staff_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
+          (ball.name && ball.name.toLowerCase().includes(searchTerm.toLowerCase()))
         )
       : goldBalls;
   }, [goldBalls, searchTerm]);
@@ -142,7 +172,8 @@ const GoldBalls = () => {
     return searchTerm 
       ? groupedGoldBalls.filter((ball: any) => 
           (ball.raw_material_name && ball.raw_material_name.toLowerCase().includes(searchTerm.toLowerCase())) || 
-          (ball.staff_name && ball.staff_name.toLowerCase().includes(searchTerm.toLowerCase()))
+          (ball.staff_name && ball.staff_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
+          (ball.name && ball.name.toLowerCase().includes(searchTerm.toLowerCase()))
         )
       : groupedGoldBalls;
   }, [groupedGoldBalls, searchTerm]);
@@ -158,7 +189,8 @@ const GoldBalls = () => {
       });
       // Reset form
       setSelectedRawMaterial('');
-      setQuantity('');
+      setBallName('');
+      setQuantity('1');
       setWeight('');
       setNotes('');
     },
@@ -171,10 +203,34 @@ const GoldBalls = () => {
     }
   });
 
+  // Issue Gold Balls Mutation
+  const issueGoldBallsMutation = useMutation({
+    mutationFn: issueGoldBalls,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['goldBalls'] });
+      toast({
+        title: "Gold balls issued",
+        description: "Gold balls have been successfully issued to the staff.",
+      });
+      // Reset form
+      setSelectedBallsToIssue('');
+      setSelectedDesignerStaff('');
+      setIssueName('');
+      setIssueNotes('');
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error issuing gold balls",
+        description: error.message || "Failed to issue gold balls. Please try again.",
+        variant: "destructive"
+      });
+    }
+  });
+
   // Function to handle receipt generation
   const handleGenerateReceipt = () => {
     // Validate inputs
-    if (!selectedStaff || !selectedRawMaterial || !quantity || !weight) {
+    if (!selectedStaff || !selectedRawMaterial || !ballName || !weight) {
       toast({
         title: "Missing information",
         description: "Please fill all required fields before generating a receipt.",
@@ -209,10 +265,11 @@ const GoldBalls = () => {
     const receiptData = {
       staff: staffObj.name,
       rawMaterial: material.name,
+      name: ballName,
       quantity: parseInt(quantity),
       weight: parseFloat(weight),
       unit: unit,
-      date: new Date().toISOString().split('T')[0],
+      date: format(receiveDate, 'yyyy-MM-dd'),
       notes: notes
     };
 
@@ -237,7 +294,7 @@ const GoldBalls = () => {
   // Function to handle gold balls production
   const handleProduceGoldBalls = () => {
     // Validate inputs
-    if (!selectedStaff || !selectedRawMaterial || !quantity || !weight) {
+    if (!selectedStaff || !selectedRawMaterial || !ballName || !weight) {
       toast({
         title: "Missing information",
         description: "Please fill all required fields before receiving product.",
@@ -249,10 +306,11 @@ const GoldBalls = () => {
     // Create the gold balls data
     const goldBallsData = {
       rawMaterialId: parseInt(selectedRawMaterial),
+      name: ballName,
       quantity: parseInt(quantity),
       weight: parseFloat(weight),
       unit: unit,
-      producedDate: new Date().toISOString().split('T')[0],
+      producedDate: format(receiveDate, 'yyyy-MM-dd'),
       staffId: parseInt(selectedStaff),
       notes: notes
     };
@@ -262,6 +320,96 @@ const GoldBalls = () => {
     
     // Generate and print receipt
     handleGenerateReceipt();
+  };
+
+  // Function to handle issue receipt generation
+  const handleGenerateIssueReceipt = () => {
+    // Validate inputs
+    if (!selectedDesignerStaff || !selectedBallsToIssue || !issueName) {
+      toast({
+        title: "Missing information",
+        description: "Please fill all required fields before generating a receipt.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    const designerObj = staff.find((s: any) => s.id.toString() === selectedDesignerStaff);
+    
+    if (!designerObj) {
+      toast({
+        title: "Staff not found",
+        description: "Selected staff could not be found.",
+        variant: "destructive"
+      });
+      return;
+    }
+    
+    const selectedBalls = goldBalls.find((b: any) => b.id.toString() === selectedBallsToIssue);
+    if (!selectedBalls) {
+      toast({
+        title: "Gold balls not found",
+        description: "Selected gold balls could not be found.",
+        variant: "destructive"
+      });
+      return;
+    }
+    
+    // Prepare data for receipt
+    const receiptData = {
+      receivingStaff: designerObj.name,
+      issuingStaff: selectedBalls.staff_name,
+      goldBalls: selectedBalls.name,
+      weight: selectedBalls.weight,
+      unit: selectedBalls.unit,
+      date: format(issueDate, 'yyyy-MM-dd'),
+      notes: issueNotes
+    };
+
+    // Print the receipt
+    printReceipt('gold-balls-issue', receiptData)
+      .then(success => {
+        if (success) {
+          toast({
+            title: "Receipt printed",
+            description: "Gold balls issue receipt has been sent to the printer.",
+          });
+        } else {
+          toast({
+            title: "Print failed",
+            description: "Failed to print receipt. Check printer connection.",
+            variant: "destructive"
+          });
+        }
+      });
+  };
+
+  // Function to handle issue gold balls
+  const handleIssueGoldBalls = () => {
+    // Validate inputs
+    if (!selectedDesignerStaff || !selectedBallsToIssue || !issueName) {
+      toast({
+        title: "Missing information",
+        description: "Please fill all required fields before issuing gold balls.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    // Create the issue data
+    const issueData = {
+      goldBallsId: parseInt(selectedBallsToIssue),
+      receivingStaffId: parseInt(selectedDesignerStaff),
+      name: issueName,
+      issueDate: format(issueDate, 'yyyy-MM-dd'),
+      notes: issueNotes
+    };
+
+    // Issue gold balls
+    issueGoldBallsMutation.mutate(issueData);
+    
+    // Generate and print receipt
+    handleGenerateIssueReceipt();
   };
 
   // Function to handle add gold balls button
@@ -282,6 +430,10 @@ const GoldBalls = () => {
   const goldBallsMakers = staff.filter((s: any) => 
     !s.position || s.position.toLowerCase().includes('ball'));
   
+  // Filter staff to only show designers (if position is set)
+  const designers = staff.filter((s: any) => 
+    !s.position || s.position.toLowerCase().includes('design'));
+  
   return (
     <MainLayout>
       <div className="space-y-6">
@@ -300,7 +452,7 @@ const GoldBalls = () => {
           <div className="relative flex-1">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
-              placeholder="Search by material or staff..."
+              placeholder="Search by material, staff or ball name..."
               className="pl-8"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -312,6 +464,7 @@ const GoldBalls = () => {
           <TabsList>
             <TabsTrigger value="inventory">Inventory</TabsTrigger>
             <TabsTrigger value="produce">Produce Balls</TabsTrigger>
+            <TabsTrigger value="issue">Issue Balls</TabsTrigger>
             <TabsTrigger value="history">Production History</TabsTrigger>
           </TabsList>
           
@@ -339,6 +492,7 @@ const GoldBalls = () => {
                     <table className="min-w-full divide-y divide-border">
                       <thead>
                         <tr className="bg-muted/50">
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Ball Name</th>
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Raw Material</th>
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff</th>
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Quantity</th>
@@ -349,6 +503,7 @@ const GoldBalls = () => {
                       <tbody className="divide-y divide-border bg-background">
                         {filteredGroupedGoldBalls.map((ball: any) => (
                           <tr key={ball.key}>
+                            <td className="px-4 py-3 text-sm">{ball.name}</td>
                             <td className="px-4 py-3 text-sm">{ball.raw_material_name}</td>
                             <td className="px-4 py-3 text-sm">{ball.staff_name}</td>
                             <td className="px-4 py-3 text-sm">{ball.quantity} balls</td>
@@ -428,36 +583,62 @@ const GoldBalls = () => {
                   
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label htmlFor="quantity">Quantity (Balls)</Label>
+                      <Label htmlFor="ballName">Ball Name</Label>
                       <Input 
-                        id="quantity" 
-                        type="number" 
-                        placeholder="0" 
-                        value={quantity}
-                        onChange={(e) => setQuantity(e.target.value)}
+                        id="ballName" 
+                        placeholder="Enter ball name" 
+                        value={ballName}
+                        onChange={(e) => setBallName(e.target.value)}
                       />
                     </div>
                     
                     <div className="space-y-2">
-                      <Label htmlFor="weight">Weight</Label>
-                      <div className="flex space-x-2">
-                        <Input 
-                          id="weight" 
-                          type="number" 
-                          placeholder="0.0" 
-                          value={weight}
-                          onChange={(e) => setWeight(e.target.value)}
-                        />
-                        <Select value={unit} onValueChange={setUnit}>
-                          <SelectTrigger className="w-20">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="g">g</SelectItem>
-                            <SelectItem value="kg">kg</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
+                      <Label htmlFor="receiveDate">Receive Date</Label>
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <Button
+                            id="receiveDate"
+                            variant="outline"
+                            className={cn(
+                              "w-full justify-start text-left font-normal",
+                              !receiveDate && "text-muted-foreground"
+                            )}
+                          >
+                            <CalendarIcon className="mr-2 h-4 w-4" />
+                            {receiveDate ? format(receiveDate, "PPP") : <span>Pick a date</span>}
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0" align="start">
+                          <Calendar
+                            mode="single"
+                            selected={receiveDate}
+                            onSelect={(date) => date && setReceiveDate(date)}
+                            initialFocus
+                          />
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <Label htmlFor="weight">Weight</Label>
+                    <div className="flex space-x-2">
+                      <Input 
+                        id="weight" 
+                        type="number" 
+                        placeholder="0.0" 
+                        value={weight}
+                        onChange={(e) => setWeight(e.target.value)}
+                      />
+                      <Select value={unit} onValueChange={setUnit}>
+                        <SelectTrigger className="w-20">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="g">g</SelectItem>
+                          <SelectItem value="kg">kg</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
                   </div>
                   
@@ -494,6 +675,146 @@ const GoldBalls = () => {
                       </>
                     ) : (
                       <>Record Production</>
+                    )}
+                  </Button>
+                </div>
+              </CardFooter>
+            </Card>
+          </TabsContent>
+          
+          <TabsContent value="issue" className="pt-4">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Issue Gold Balls</CardTitle>
+                <CardDescription>Issue gold balls to another staff for design creation.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="grid gap-6">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="goldBallsToIssue">Gold Balls</Label>
+                      <Select value={selectedBallsToIssue} onValueChange={setSelectedBallsToIssue}>
+                        <SelectTrigger id="goldBallsToIssue">
+                          <SelectValue placeholder="Select gold balls" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {goldBallsLoading ? (
+                            <SelectItem value="loading">Loading...</SelectItem>
+                          ) : goldBallsError ? (
+                            <SelectItem value="error">Error loading gold balls</SelectItem>
+                          ) : goldBalls.length === 0 ? (
+                            <SelectItem value="none">No gold balls available</SelectItem>
+                          ) : (
+                            goldBalls.map((ball: any) => (
+                              <SelectItem key={ball.id} value={ball.id.toString()}>
+                                {ball.name || "Gold"} Balls - ({ball.weight} {ball.unit})
+                              </SelectItem>
+                            ))
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    
+                    <div className="space-y-2">
+                      <Label htmlFor="designerStaff">Designer Staff</Label>
+                      <Select value={selectedDesignerStaff} onValueChange={setSelectedDesignerStaff}>
+                        <SelectTrigger id="designerStaff">
+                          <SelectValue placeholder="Select designer" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {staffLoading ? (
+                            <SelectItem value="loading">Loading...</SelectItem>
+                          ) : staffError ? (
+                            <SelectItem value="error">Error loading staff</SelectItem>
+                          ) : designers.length === 0 ? (
+                            <SelectItem value="none">No designers available</SelectItem>
+                          ) : (
+                            designers.map((s: any) => (
+                              <SelectItem key={s.id} value={s.id.toString()}>
+                                {s.name}
+                              </SelectItem>
+                            ))
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="issueName">Reference Name</Label>
+                      <Input 
+                        id="issueName" 
+                        placeholder="Enter reference name" 
+                        value={issueName}
+                        onChange={(e) => setIssueName(e.target.value)}
+                      />
+                    </div>
+                    
+                    <div className="space-y-2">
+                      <Label htmlFor="issueDate">Issue Date</Label>
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <Button
+                            id="issueDate"
+                            variant="outline"
+                            className={cn(
+                              "w-full justify-start text-left font-normal",
+                              !issueDate && "text-muted-foreground"
+                            )}
+                          >
+                            <CalendarIcon className="mr-2 h-4 w-4" />
+                            {issueDate ? format(issueDate, "PPP") : <span>Pick a date</span>}
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0" align="start">
+                          <Calendar
+                            mode="single"
+                            selected={issueDate}
+                            onSelect={(date) => date && setIssueDate(date)}
+                            initialFocus
+                          />
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <Label htmlFor="issueNotes">Notes</Label>
+                    <Input 
+                      id="issueNotes" 
+                      placeholder="Any additional notes about this issuance" 
+                      value={issueNotes}
+                      onChange={(e) => setIssueNotes(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </CardContent>
+              <CardFooter className="flex justify-between">
+                <Button variant="outline" onClick={() => setActiveTab('inventory')}>Cancel</Button>
+                <div className="flex space-x-2">
+                  <Button 
+                    variant="outline" 
+                    className="gap-1" 
+                    onClick={handleGenerateIssueReceipt}
+                    disabled={issueGoldBallsMutation.isPending}
+                  >
+                    <Printer className="h-4 w-4" /> Generate Receipt
+                  </Button>
+                  <Button 
+                    onClick={handleIssueGoldBalls}
+                    disabled={issueGoldBallsMutation.isPending}
+                  >
+                    {issueGoldBallsMutation.isPending ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Processing...
+                      </>
+                    ) : (
+                      <>
+                        <ArrowDownToLine className="mr-2 h-4 w-4" />
+                        Issue to Designer
+                      </>
                     )}
                   </Button>
                 </div>
@@ -556,3 +877,4 @@ const GoldBalls = () => {
 };
 
 export default GoldBalls;
+

@@ -16,6 +16,7 @@ import { CalendarIcon, Plus } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { cn } from '@/lib/utils';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 
 // API functions
 const fetchSales = async () => {
@@ -51,9 +52,10 @@ const Sales = () => {
   const [date, setDate] = useState(new Date());
   const [customer, setCustomer] = useState(null);
   const [productId, setProductId] = useState(0);
-  const [amount, setAmount] = useState(0);
+  const [rate, setRate] = useState(0);
   const [weight, setWeight] = useState(0);
-  const [paymentMethod, setPaymentMethod] = useState('cash');
+  const [totalGold, setTotalGold] = useState(0);
+  const [paymentMethod, setPaymentMethod] = useState('gold-995');
   const [notes, setNotes] = useState('');
   
   const queryClient = useQueryClient();
@@ -95,13 +97,14 @@ const Sales = () => {
     setDate(new Date());
     setCustomer(null);
     setProductId(0);
-    setAmount(0);
+    setRate(0);
     setWeight(0);
-    setPaymentMethod('cash');
+    setTotalGold(0);
+    setPaymentMethod('gold-995');
     setNotes('');
   };
 
-  // Handle product selection and auto-fill
+  // Handle product selection and auto-fill weight
   const handleProductChange = (selectedProductId) => {
     const numProductId = parseInt(selectedProductId);
     setProductId(numProductId);
@@ -109,8 +112,24 @@ const Sales = () => {
     const selectedProduct = products.find(product => product.id === numProductId);
     if (selectedProduct) {
       setWeight(selectedProduct.weight || 0);
-      setAmount(selectedProduct.price || 0);
+      calculateTotalGold(selectedProduct.weight || 0, rate);
     }
+  };
+
+  // Calculate total gold based on weight and rate
+  const calculateTotalGold = (productWeight, rateValue) => {
+    const weightNum = parseFloat(productWeight) || 0;
+    const rateNum = parseFloat(rateValue) || 0;
+    
+    const total = weightNum * rateNum;
+    setTotalGold(total.toFixed(3));
+  };
+
+  // Handle rate change
+  const handleRateChange = (e) => {
+    const newRate = e.target.value;
+    setRate(newRate);
+    calculateTotalGold(weight, newRate);
   };
 
   // Handle form submit
@@ -127,8 +146,13 @@ const Sales = () => {
       return;
     }
 
-    if (amount <= 0) {
-      toast.error('Amount must be greater than zero');
+    if (rate <= 0) {
+      toast.error('Rate must be greater than zero');
+      return;
+    }
+
+    if (totalGold <= 0) {
+      toast.error('Total gold amount must be greater than zero');
       return;
     }
 
@@ -136,8 +160,9 @@ const Sales = () => {
       date: format(date, 'yyyy-MM-dd'),
       customerId: customer.id,
       productId,
-      amount,
+      rate,
       weight,
+      totalGold,
       paymentMethod,
       notes: notes || undefined
     };
@@ -171,18 +196,19 @@ const Sales = () => {
                   <TableHead>Customer</TableHead>
                   <TableHead>Product</TableHead>
                   <TableHead>Weight</TableHead>
-                  <TableHead>Amount</TableHead>
+                  <TableHead>Rate</TableHead>
+                  <TableHead>Total Gold</TableHead>
                   <TableHead>Payment Method</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isSalesLoading ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-4">Loading sales...</TableCell>
+                    <TableCell colSpan={7} className="text-center py-4">Loading sales...</TableCell>
                   </TableRow>
                 ) : sales.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-4">No sales recorded yet.</TableCell>
+                    <TableCell colSpan={7} className="text-center py-4">No sales recorded yet.</TableCell>
                   </TableRow>
                 ) : (
                   sales.map((sale) => (
@@ -195,8 +221,13 @@ const Sales = () => {
                         {products.find(p => p.id === sale.productId)?.name || 'Unknown'}
                       </TableCell>
                       <TableCell>{sale.weight} g</TableCell>
-                      <TableCell>₹{sale.amount.toLocaleString()}</TableCell>
-                      <TableCell className="capitalize">{sale.paymentMethod}</TableCell>
+                      <TableCell>{sale.rate || 'N/A'}</TableCell>
+                      <TableCell>{sale.totalGold || sale.amount} g</TableCell>
+                      <TableCell className="capitalize">
+                        {sale.paymentMethod === 'gold-995' ? 'Gold 995' : 
+                         sale.paymentMethod === 'gold-999' ? 'Gold 999' : 
+                         sale.paymentMethod}
+                      </TableCell>
                     </TableRow>
                   ))
                 )}
@@ -299,39 +330,57 @@ const Sales = () => {
                     type="number"
                     step="0.01"
                     value={weight}
-                    onChange={(e) => setWeight(parseFloat(e.target.value) || 0)}
+                    onChange={(e) => {
+                      const newWeight = parseFloat(e.target.value) || 0;
+                      setWeight(newWeight);
+                      calculateTotalGold(newWeight, rate);
+                    }}
                   />
                 </div>
 
-                {/* Amount Field */}
+                {/* Rate Field */}
                 <div className="grid gap-2">
-                  <Label htmlFor="amount">Amount (₹)</Label>
+                  <Label htmlFor="rate">Rate</Label>
                   <Input
-                    id="amount"
+                    id="rate"
                     type="number"
                     step="0.01"
-                    value={amount}
-                    onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
+                    value={rate}
+                    onChange={handleRateChange}
+                    placeholder="Enter rate (e.g., 0.95)"
+                  />
+                </div>
+
+                {/* Total Gold Field */}
+                <div className="grid gap-2">
+                  <Label htmlFor="totalGold">Total Gold (g) to Receive</Label>
+                  <Input
+                    id="totalGold"
+                    type="number"
+                    step="0.01"
+                    value={totalGold}
+                    readOnly
+                    className="bg-muted"
                   />
                 </div>
 
                 {/* Payment Method */}
                 <div className="grid gap-2">
                   <Label htmlFor="paymentMethod">Payment Method</Label>
-                  <Select 
+                  <RadioGroup 
                     defaultValue={paymentMethod}
-                    onValueChange={(value) => setPaymentMethod(value)}
+                    onValueChange={setPaymentMethod}
+                    className="flex space-x-4"
                   >
-                    <SelectTrigger id="paymentMethod">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="cash">Cash</SelectItem>
-                      <SelectItem value="card">Card</SelectItem>
-                      <SelectItem value="upi">UPI</SelectItem>
-                      <SelectItem value="bank">Bank Transfer</SelectItem>
-                    </SelectContent>
-                  </Select>
+                    <div className="flex items-center space-x-2">
+                      <RadioGroupItem value="gold-995" id="gold-995" />
+                      <Label htmlFor="gold-995">Gold 995</Label>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <RadioGroupItem value="gold-999" id="gold-999" />
+                      <Label htmlFor="gold-999">Gold 999</Label>
+                    </div>
+                  </RadioGroup>
                 </div>
 
                 {/* Notes Field */}
@@ -360,3 +409,4 @@ const Sales = () => {
 };
 
 export default Sales;
+

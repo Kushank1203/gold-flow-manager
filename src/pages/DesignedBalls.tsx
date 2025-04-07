@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -7,10 +6,15 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArrowUpFromLine, Plus, Search, Printer, Loader2 } from 'lucide-react';
+import { ArrowUpFromLine, Plus, Search, Printer, Loader2, ArrowDownToLine } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
 import { printReceipt, generateDesignedBallsReceipt } from '@/utils/printUtils';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { format } from 'date-fns';
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+import { CalendarIcon } from "lucide-react";
 
 // API functions
 const fetchDesignedBalls = async () => {
@@ -31,12 +35,6 @@ const fetchGoldBalls = async () => {
   return response.json();
 };
 
-const fetchDesignTypes = async () => {
-  const response = await fetch('http://localhost:5000/api/workflow/design-types');
-  if (!response.ok) throw new Error('Failed to fetch design types');
-  return response.json();
-};
-
 const addDesignedBalls = async (ballsData: any) => {
   const response = await fetch('http://localhost:5000/api/designed-balls', {
     method: 'POST',
@@ -47,6 +45,19 @@ const addDesignedBalls = async (ballsData: any) => {
   });
   
   if (!response.ok) throw new Error('Failed to add designed balls');
+  return response.json();
+};
+
+const issueDesignedBalls = async (issueData: any) => {
+  const response = await fetch('http://localhost:5000/api/designed-balls/issue', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(issueData),
+  });
+  
+  if (!response.ok) throw new Error('Failed to issue designed balls');
   return response.json();
 };
 
@@ -88,13 +99,21 @@ const DesignedBalls = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStaff, setSelectedStaff] = useState('');
   const [selectedGoldBalls, setSelectedGoldBalls] = useState('');
-  const [selectedDesignType, setSelectedDesignType] = useState('');
-  const [customDesignType, setCustomDesignType] = useState('');
-  const [quantity, setQuantity] = useState('');
+  const [designType, setDesignType] = useState('');
+  const [receiveDate, setReceiveDate] = useState<Date>(new Date());
+  const [quantity, setQuantity] = useState('1');
   const [weight, setWeight] = useState('');
   const [unit, setUnit] = useState('g');
   const [notes, setNotes] = useState('');
   const [activeTab, setActiveTab] = useState('inventory');
+  
+  // Issue form states
+  const [selectedBallsToIssue, setSelectedBallsToIssue] = useState('');
+  const [selectedChainMakerStaff, setSelectedChainMakerStaff] = useState('');
+  const [issueName, setIssueName] = useState('');
+  const [issueDate, setIssueDate] = useState<Date>(new Date());
+  const [issueNotes, setIssueNotes] = useState('');
+  
   const { toast } = useToast();
   const queryClient = useQueryClient();
   
@@ -124,15 +143,6 @@ const DesignedBalls = () => {
   } = useQuery({
     queryKey: ['goldBalls'],
     queryFn: fetchGoldBalls
-  });
-
-  const {
-    data: designTypes = [],
-    isLoading: designTypesLoading,
-    error: designTypesError
-  } = useQuery({
-    queryKey: ['designTypes'],
-    queryFn: fetchDesignTypes
   });
 
   // Group designed balls for the inventory view
@@ -175,9 +185,8 @@ const DesignedBalls = () => {
       });
       // Reset form
       setSelectedGoldBalls('');
-      setSelectedDesignType('');
-      setCustomDesignType('');
-      setQuantity('');
+      setDesignType('');
+      setQuantity('1');
       setWeight('');
       setNotes('');
     },
@@ -190,10 +199,34 @@ const DesignedBalls = () => {
     }
   });
 
+  // Issue Designed Balls Mutation
+  const issueDesignedBallsMutation = useMutation({
+    mutationFn: issueDesignedBalls,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['designedBalls'] });
+      toast({
+        title: "Designed balls issued",
+        description: "Designed balls have been successfully issued to the chain maker.",
+      });
+      // Reset form
+      setSelectedBallsToIssue('');
+      setSelectedChainMakerStaff('');
+      setIssueName('');
+      setIssueNotes('');
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error issuing designed balls",
+        description: error.message || "Failed to issue designed balls. Please try again.",
+        variant: "destructive"
+      });
+    }
+  });
+
   // Function to handle receipt generation
   const handleGenerateReceipt = () => {
     // Validate inputs
-    if (!selectedStaff || !selectedGoldBalls || (!selectedDesignType && !customDesignType) || !quantity || !weight) {
+    if (!selectedStaff || !selectedGoldBalls || !designType || !weight) {
       toast({
         title: "Missing information",
         description: "Please fill all required fields before generating a receipt.",
@@ -224,17 +257,15 @@ const DesignedBalls = () => {
       return;
     }
     
-    const finalDesignType = customDesignType || selectedDesignType;
-    
     // Prepare data for receipt
     const receiptData = {
       staff: staffObj.name,
       goldBalls: `${selectedBalls.raw_material_name || "Gold"} Balls`,
-      designType: finalDesignType,
+      designType: designType,
       quantity: parseInt(quantity),
       weight: parseFloat(weight),
       unit: unit,
-      date: new Date().toISOString().split('T')[0],
+      date: format(receiveDate, 'yyyy-MM-dd'),
       notes: notes
     };
 
@@ -259,7 +290,7 @@ const DesignedBalls = () => {
   // Function to handle designed balls creation
   const handleCreateDesignedBalls = () => {
     // Validate inputs
-    if (!selectedStaff || !selectedGoldBalls || (!selectedDesignType && !customDesignType) || !quantity || !weight) {
+    if (!selectedStaff || !selectedGoldBalls || !designType || !weight) {
       toast({
         title: "Missing information",
         description: "Please fill all required fields before creating designed balls.",
@@ -268,16 +299,14 @@ const DesignedBalls = () => {
       return;
     }
 
-    const finalDesignType = customDesignType || selectedDesignType;
-    
     // Create the designed balls data
     const designedBallsData = {
       goldBallsId: parseInt(selectedGoldBalls),
-      designType: finalDesignType,
+      designType: designType,
       quantity: parseInt(quantity),
       weight: parseFloat(weight),
       unit: unit,
-      producedDate: new Date().toISOString().split('T')[0],
+      producedDate: format(receiveDate, 'yyyy-MM-dd'),
       staffId: parseInt(selectedStaff),
       notes: notes
     };
@@ -287,6 +316,96 @@ const DesignedBalls = () => {
     
     // Generate and print receipt
     handleGenerateReceipt();
+  };
+
+  // Function to handle issue receipt generation
+  const handleGenerateIssueReceipt = () => {
+    // Validate inputs
+    if (!selectedChainMakerStaff || !selectedBallsToIssue || !issueName) {
+      toast({
+        title: "Missing information",
+        description: "Please fill all required fields before generating a receipt.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    const chainMakerObj = staff.find((s: any) => s.id.toString() === selectedChainMakerStaff);
+    
+    if (!chainMakerObj) {
+      toast({
+        title: "Staff not found",
+        description: "Selected staff could not be found.",
+        variant: "destructive"
+      });
+      return;
+    }
+    
+    const selectedBalls = designedBalls.find((b: any) => b.id.toString() === selectedBallsToIssue);
+    if (!selectedBalls) {
+      toast({
+        title: "Designed balls not found",
+        description: "Selected designed balls could not be found.",
+        variant: "destructive"
+      });
+      return;
+    }
+    
+    // Prepare data for receipt
+    const receiptData = {
+      receivingStaff: chainMakerObj.name,
+      issuingStaff: selectedBalls.staff_name,
+      designedBalls: selectedBalls.design_type,
+      weight: selectedBalls.weight,
+      unit: selectedBalls.unit,
+      date: format(issueDate, 'yyyy-MM-dd'),
+      notes: issueNotes
+    };
+
+    // Print the receipt
+    printReceipt('designed-balls-issue', receiptData)
+      .then(success => {
+        if (success) {
+          toast({
+            title: "Receipt printed",
+            description: "Designed balls issue receipt has been sent to the printer.",
+          });
+        } else {
+          toast({
+            title: "Print failed",
+            description: "Failed to print receipt. Check printer connection.",
+            variant: "destructive"
+          });
+        }
+      });
+  };
+
+  // Function to handle issue designed balls
+  const handleIssueDesignedBalls = () => {
+    // Validate inputs
+    if (!selectedChainMakerStaff || !selectedBallsToIssue || !issueName) {
+      toast({
+        title: "Missing information",
+        description: "Please fill all required fields before issuing designed balls.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    // Create the issue data
+    const issueData = {
+      designedBallsId: parseInt(selectedBallsToIssue),
+      receivingStaffId: parseInt(selectedChainMakerStaff),
+      name: issueName,
+      issueDate: format(issueDate, 'yyyy-MM-dd'),
+      notes: issueNotes
+    };
+
+    // Issue designed balls
+    issueDesignedBallsMutation.mutate(issueData);
+    
+    // Generate and print receipt
+    handleGenerateIssueReceipt();
   };
 
   // Function to handle add designed balls button
@@ -302,6 +421,10 @@ const DesignedBalls = () => {
   // Filter staff to only show designers (if position is set)
   const designers = staff.filter((s: any) => 
     !s.position || s.position.toLowerCase().includes('design'));
+  
+  // Filter staff to only show chain makers (if position is set)
+  const chainMakers = staff.filter((s: any) => 
+    !s.position || s.position.toLowerCase().includes('chain'));
   
   return (
     <MainLayout>
@@ -333,6 +456,7 @@ const DesignedBalls = () => {
           <TabsList>
             <TabsTrigger value="inventory">Inventory</TabsTrigger>
             <TabsTrigger value="create">Create Designed Balls</TabsTrigger>
+            <TabsTrigger value="issue">Issue To Chain Maker</TabsTrigger>
             <TabsTrigger value="history">Production History</TabsTrigger>
           </TabsList>
           
@@ -438,61 +562,55 @@ const DesignedBalls = () => {
                           ) : (
                             goldBalls.map((b: any) => (
                               <SelectItem key={b.id} value={b.id.toString()}>
-                                {b.raw_material_name || "Gold"} Balls - {b.quantity} balls ({b.weight} {b.unit})
+                                {b.name || "Gold"} Balls - ({b.weight} {b.unit})
                               </SelectItem>
                             ))
                           )}
                         </SelectContent>
                       </Select>
-                    </div>
-                  </div>
-                  
-                  <div className="space-y-2">
-                    <Label htmlFor="designType">Design Type</Label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <Select value={selectedDesignType} onValueChange={setSelectedDesignType}>
-                        <SelectTrigger id="designType">
-                          <SelectValue placeholder="Select design" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {designTypesLoading ? (
-                            <SelectItem value="loading">Loading...</SelectItem>
-                          ) : designTypesError ? (
-                            <SelectItem value="error">Error loading design types</SelectItem>
-                          ) : designTypes.length === 0 ? (
-                            <SelectItem value="none">No design types available</SelectItem>
-                          ) : (
-                            designTypes.map((type: any) => (
-                              <SelectItem key={type.id} value={type.id}>
-                                {type.name}
-                              </SelectItem>
-                            ))
-                          )}
-                        </SelectContent>
-                      </Select>
-                      <Input
-                        placeholder="Or enter new design type"
-                        value={customDesignType}
-                        onChange={(e) => {
-                          setCustomDesignType(e.target.value);
-                          if (e.target.value) setSelectedDesignType('');
-                        }}
-                      />
                     </div>
                   </div>
                   
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label htmlFor="quantity">Quantity (Balls)</Label>
-                      <Input 
-                        id="quantity" 
-                        type="number" 
-                        placeholder="0" 
-                        value={quantity}
-                        onChange={(e) => setQuantity(e.target.value)}
+                      <Label htmlFor="designType">Design Type</Label>
+                      <Input
+                        id="designType"
+                        placeholder="Enter design type"
+                        value={designType}
+                        onChange={(e) => setDesignType(e.target.value)}
                       />
                     </div>
                     
+                    <div className="space-y-2">
+                      <Label htmlFor="receiveDate">Receive Date</Label>
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <Button
+                            id="receiveDate"
+                            variant="outline"
+                            className={cn(
+                              "w-full justify-start text-left font-normal",
+                              !receiveDate && "text-muted-foreground"
+                            )}
+                          >
+                            <CalendarIcon className="mr-2 h-4 w-4" />
+                            {receiveDate ? format(receiveDate, "PPP") : <span>Pick a date</span>}
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0" align="start">
+                          <Calendar
+                            mode="single"
+                            selected={receiveDate}
+                            onSelect={(date) => date && setReceiveDate(date)}
+                            initialFocus
+                          />
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                  </div>
+                  
+                  <div className="grid grid-cols-1 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="weight">Weight</Label>
                       <div className="flex space-x-2">
@@ -549,6 +667,146 @@ const DesignedBalls = () => {
                       </>
                     ) : (
                       <>Create Designed Balls</>
+                    )}
+                  </Button>
+                </div>
+              </CardFooter>
+            </Card>
+          </TabsContent>
+          
+          <TabsContent value="issue" className="pt-4">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Issue Designed Balls</CardTitle>
+                <CardDescription>Issue designed balls to chain makers for gold chain production.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="grid gap-6">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="designedBallsToIssue">Designed Balls</Label>
+                      <Select value={selectedBallsToIssue} onValueChange={setSelectedBallsToIssue}>
+                        <SelectTrigger id="designedBallsToIssue">
+                          <SelectValue placeholder="Select designed balls" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {designedBallsLoading ? (
+                            <SelectItem value="loading">Loading...</SelectItem>
+                          ) : designedBallsError ? (
+                            <SelectItem value="error">Error loading designed balls</SelectItem>
+                          ) : designedBalls.length === 0 ? (
+                            <SelectItem value="none">No designed balls available</SelectItem>
+                          ) : (
+                            designedBalls.map((ball: any) => (
+                              <SelectItem key={ball.id} value={ball.id.toString()}>
+                                {ball.design_type} - ({ball.weight} {ball.unit})
+                              </SelectItem>
+                            ))
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    
+                    <div className="space-y-2">
+                      <Label htmlFor="chainMakerStaff">Chain Maker Staff</Label>
+                      <Select value={selectedChainMakerStaff} onValueChange={setSelectedChainMakerStaff}>
+                        <SelectTrigger id="chainMakerStaff">
+                          <SelectValue placeholder="Select chain maker" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {staffLoading ? (
+                            <SelectItem value="loading">Loading...</SelectItem>
+                          ) : staffError ? (
+                            <SelectItem value="error">Error loading staff</SelectItem>
+                          ) : chainMakers.length === 0 ? (
+                            <SelectItem value="none">No chain makers available</SelectItem>
+                          ) : (
+                            chainMakers.map((s: any) => (
+                              <SelectItem key={s.id} value={s.id.toString()}>
+                                {s.name}
+                              </SelectItem>
+                            ))
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="issueName">Reference Name</Label>
+                      <Input 
+                        id="issueName" 
+                        placeholder="Enter reference name" 
+                        value={issueName}
+                        onChange={(e) => setIssueName(e.target.value)}
+                      />
+                    </div>
+                    
+                    <div className="space-y-2">
+                      <Label htmlFor="issueDate">Issue Date</Label>
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <Button
+                            id="issueDate"
+                            variant="outline"
+                            className={cn(
+                              "w-full justify-start text-left font-normal",
+                              !issueDate && "text-muted-foreground"
+                            )}
+                          >
+                            <CalendarIcon className="mr-2 h-4 w-4" />
+                            {issueDate ? format(issueDate, "PPP") : <span>Pick a date</span>}
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0" align="start">
+                          <Calendar
+                            mode="single"
+                            selected={issueDate}
+                            onSelect={(date) => date && setIssueDate(date)}
+                            initialFocus
+                          />
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <Label htmlFor="issueNotes">Notes</Label>
+                    <Input 
+                      id="issueNotes" 
+                      placeholder="Any additional notes about this issuance" 
+                      value={issueNotes}
+                      onChange={(e) => setIssueNotes(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </CardContent>
+              <CardFooter className="flex justify-between">
+                <Button variant="outline" onClick={() => setActiveTab('inventory')}>Cancel</Button>
+                <div className="flex space-x-2">
+                  <Button 
+                    variant="outline" 
+                    className="gap-1" 
+                    onClick={handleGenerateIssueReceipt}
+                    disabled={issueDesignedBallsMutation.isPending}
+                  >
+                    <Printer className="h-4 w-4" /> Generate Receipt
+                  </Button>
+                  <Button 
+                    onClick={handleIssueDesignedBalls}
+                    disabled={issueDesignedBallsMutation.isPending}
+                  >
+                    {issueDesignedBallsMutation.isPending ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Processing...
+                      </>
+                    ) : (
+                      <>
+                        <ArrowDownToLine className="mr-2 h-4 w-4" />
+                        Issue to Chain Maker
+                      </>
                     )}
                   </Button>
                 </div>
