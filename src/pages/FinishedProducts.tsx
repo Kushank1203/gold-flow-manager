@@ -42,11 +42,13 @@ const FinishedProducts = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStaff, setSelectedStaff] = useState('');
   const [productType, setProductType] = useState('');
+  const [customProductType, setCustomProductType] = useState('');
   const [material, setMaterial] = useState('');
   const [weight, setWeight] = useState('');
   const [unit, setUnit] = useState('g');
   const [description, setDescription] = useState('');
   const [qualityNotes, setQualityNotes] = useState('');
+  const [activeTab, setActiveTab] = useState('inventory');
   const { toast } = useToast();
   const queryClient = useQueryClient();
   
@@ -69,13 +71,34 @@ const FinishedProducts = () => {
     queryFn: fetchStaff
   });
 
+  // Extract unique product types from existing products
+  const uniqueProductTypes = React.useMemo(() => {
+    if (!Array.isArray(products)) return [];
+    
+    const types = new Set<string>();
+    products.forEach((product: any) => {
+      // Extract product type from name (assuming format like "Gold 24K Ring")
+      const nameParts = product.name?.split(' ') || [];
+      if (nameParts.length >= 3) {
+        const productType = nameParts[nameParts.length - 1];
+        if (productType) types.add(productType);
+      }
+    });
+    
+    return Array.from(types);
+  }, [products]);
+
   // Filter products based on search term
-  const filteredProducts = searchTerm 
-    ? products.filter((product: any) => 
-        product.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-        (product.staff_name && product.staff_name.toLowerCase().includes(searchTerm.toLowerCase()))
-      )
-    : products;
+  const filteredProducts = React.useMemo(() => {
+    if (!Array.isArray(products)) return [];
+    
+    return searchTerm 
+      ? products.filter((product: any) => 
+          product.name?.toLowerCase().includes(searchTerm.toLowerCase()) || 
+          (product.staff_name && product.staff_name.toLowerCase().includes(searchTerm.toLowerCase()))
+        )
+      : products;
+  }, [products, searchTerm]);
 
   // Add Product Mutation
   const addProductMutation = useMutation({
@@ -88,9 +111,11 @@ const FinishedProducts = () => {
       });
       // Reset form
       setProductType('');
+      setCustomProductType('');
       setMaterial('');
       setWeight('');
       setDescription('');
+      setQualityNotes('');
     },
     onError: (error: any) => {
       toast({
@@ -104,7 +129,7 @@ const FinishedProducts = () => {
   // Function to handle receipt generation
   const handleGenerateReceipt = () => {
     // Validate inputs
-    if (!selectedStaff || !productType || !material || !weight) {
+    if (!selectedStaff || (!productType && !customProductType) || !material || !weight) {
       toast({
         title: "Missing information",
         description: "Please fill all required fields before generating a receipt.",
@@ -127,14 +152,12 @@ const FinishedProducts = () => {
     const materialName = material === 'gold24k' ? 'Gold 24K' : 
                         material === 'gold22k' ? 'Gold 22K' : 'Silver 999';
     
-    const productTypeName = productType === 'ring' ? 'Ring' : 
-                           productType === 'chain' ? 'Chain' : 
-                           productType === 'bracelet' ? 'Bracelet' : 'Pendant';
+    const finalProductType = customProductType || productType;
     
     // Prepare data for receipt
     const receiptData = {
       staff: staffObj.name,
-      product: `${materialName} ${productTypeName}`,
+      product: `${materialName} ${finalProductType}`,
       material: materialName,
       weight: parseFloat(weight),
       unit: unit,
@@ -166,7 +189,7 @@ const FinishedProducts = () => {
   // Function to handle product reception
   const handleReceiveProduct = () => {
     // Validate inputs
-    if (!selectedStaff || !productType || !material || !weight) {
+    if (!selectedStaff || (!productType && !customProductType) || !material || !weight) {
       toast({
         title: "Missing information",
         description: "Please fill all required fields before receiving product.",
@@ -189,13 +212,11 @@ const FinishedProducts = () => {
     const materialName = material === 'gold24k' ? 'Gold 24K' : 
                         material === 'gold22k' ? 'Gold 22K' : 'Silver 999';
     
-    const productTypeName = productType === 'ring' ? 'Ring' : 
-                           productType === 'chain' ? 'Chain' : 
-                           productType === 'bracelet' ? 'Bracelet' : 'Pendant';
+    const finalProductType = customProductType || productType;
     
     // Create the product data
     const productData = {
-      name: `${materialName} ${productTypeName}`,
+      name: `${materialName} ${finalProductType}`,
       weight: parseFloat(weight),
       unit: unit,
       receivedDate: new Date().toISOString().split('T')[0],
@@ -207,22 +228,20 @@ const FinishedProducts = () => {
     
     // Generate and print receipt
     handleGenerateReceipt();
-
-    // Reset form
-    setSelectedStaff('');
-    setProductType('');
-    setMaterial('');
-    setWeight('');
-    setDescription('');
-    setQualityNotes('');
   };
 
   // Function to handle add product button
   const handleAddProduct = () => {
+    setActiveTab('receive');
     // Open the receive tab
     document.querySelector('[data-state="inactive"][value="receive"]')?.dispatchEvent(
       new MouseEvent('click', { bubbles: true })
     );
+  };
+
+  // Handle tab change
+  const handleTabChange = (value: string) => {
+    setActiveTab(value);
   };
   
   return (
@@ -249,21 +268,9 @@ const FinishedProducts = () => {
               onChange={(e) => setSearchTerm(e.target.value)}
             />
           </div>
-          <Select defaultValue="all">
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder="Product Type" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Products</SelectItem>
-              <SelectItem value="ring">Rings</SelectItem>
-              <SelectItem value="chain">Chains</SelectItem>
-              <SelectItem value="bracelet">Bracelets</SelectItem>
-              <SelectItem value="pendant">Pendants</SelectItem>
-            </SelectContent>
-          </Select>
         </div>
         
-        <Tabs defaultValue="inventory">
+        <Tabs defaultValue="inventory" value={activeTab} onValueChange={handleTabChange}>
           <TabsList>
             <TabsTrigger value="inventory">Inventory</TabsTrigger>
             <TabsTrigger value="receive">Receive from Staff</TabsTrigger>
@@ -358,17 +365,37 @@ const FinishedProducts = () => {
                     
                     <div className="space-y-2">
                       <Label htmlFor="productType">Product Type</Label>
-                      <Select value={productType} onValueChange={setProductType}>
-                        <SelectTrigger id="productType">
-                          <SelectValue placeholder="Select type" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="ring">Ring</SelectItem>
-                          <SelectItem value="chain">Chain</SelectItem>
-                          <SelectItem value="bracelet">Bracelet</SelectItem>
-                          <SelectItem value="pendant">Pendant</SelectItem>
-                        </SelectContent>
-                      </Select>
+                      {uniqueProductTypes.length > 0 ? (
+                        <div className="grid grid-cols-2 gap-2">
+                          <Select value={productType} onValueChange={setProductType}>
+                            <SelectTrigger id="productType">
+                              <SelectValue placeholder="Select type" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {uniqueProductTypes.map((type) => (
+                                <SelectItem key={type} value={type}>
+                                  {type}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <Input
+                            placeholder="Or enter new type"
+                            value={customProductType}
+                            onChange={(e) => {
+                              setCustomProductType(e.target.value);
+                              if (e.target.value) setProductType('');
+                            }}
+                          />
+                        </div>
+                      ) : (
+                        <Input
+                          id="customProductType"
+                          placeholder="Enter product type (e.g. Ring, Chain, etc.)"
+                          value={customProductType}
+                          onChange={(e) => setCustomProductType(e.target.value)}
+                        />
+                      )}
                     </div>
                   </div>
                   
@@ -432,7 +459,7 @@ const FinishedProducts = () => {
                 </div>
               </CardContent>
               <CardFooter className="flex justify-between">
-                <Button variant="outline">Cancel</Button>
+                <Button variant="outline" onClick={() => setActiveTab('inventory')}>Cancel</Button>
                 <div className="flex space-x-2">
                   <Button 
                     variant="outline" 

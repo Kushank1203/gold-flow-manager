@@ -206,11 +206,11 @@ export const printReceipt = async (
     await ReceiptPrinter.printReceipt(copyReceipt);
     
     return true;
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error printing receipts:', error);
     return false;
   }
-};
+}
 
 // Function to show a print preview for both copies
 export const showReceiptPreview = (receiptContent: string): void => {
