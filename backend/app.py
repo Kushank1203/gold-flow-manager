@@ -48,8 +48,7 @@ def init_db():
         name VARCHAR(100) NOT NULL,
         weight FLOAT NOT NULL,
         unit VARCHAR(10) NOT NULL,
-        received_date DATE NOT NULL,
-        material_type VARCHAR(50) NOT NULL DEFAULT 'langdi'
+        received_date DATE NOT NULL
     )
     ''')
     
@@ -242,12 +241,11 @@ def add_raw_material():
     cur = conn.cursor(cursor_factory=RealDictCursor)
     
     try:
-        material_type = data.get('materialType', 'langdi')
-        # Updated query - removed purity and supplier parameters
+        # Updated query - removed material_type parameter
         cur.execute(
-            'INSERT INTO raw_material (name, weight, unit, received_date, material_type) VALUES (%s, %s, %s, %s, %s) RETURNING *',
+            'INSERT INTO raw_material (name, weight, unit, received_date) VALUES (%s, %s, %s, %s) RETURNING *',
             (data['name'], float(data['weight']), data['unit'], 
-             datetime.fromisoformat(data['receivedDate'].split('T')[0]), material_type)
+             datetime.fromisoformat(data['receivedDate'].split('T')[0]))
         )
         new_material = cur.fetchone()
     except Exception as e:
@@ -266,12 +264,11 @@ def update_raw_material(material_id):
     conn = get_db_connection()
     cur = conn.cursor(cursor_factory=RealDictCursor)
     
-    # Updated query - removed purity and supplier parameters
+    # Updated query - removed material_type parameter
     cur.execute(
-        'UPDATE raw_material SET name = %s, weight = %s, unit = %s, received_date = %s, material_type = %s WHERE id = %s RETURNING *',
+        'UPDATE raw_material SET name = %s, weight = %s, unit = %s, received_date = %s WHERE id = %s RETURNING *',
         (data['name'], float(data['weight']), data['unit'],
-         datetime.fromisoformat(data['receivedDate'].split('T')[0]), 
-         data.get('materialType', 'langdi'), material_id)
+         datetime.fromisoformat(data['receivedDate'].split('T')[0]), material_id)
     )
     updated_material = cur.fetchone()
     
@@ -298,6 +295,65 @@ def delete_raw_material(material_id):
         return jsonify({"error": "Material not found"}), 404
         
     return jsonify({"message": "Raw material deleted successfully"}), 200
+
+# Routes for Raw Materials Issue API
+@app.route('/api/raw-materials/issue', methods=['POST'])
+def issue_raw_material():
+    data = request.json
+    
+    required_fields = ['materialId', 'staffId', 'quantity', 'unit']
+    for field in required_fields:
+        if field not in data:
+            return jsonify({"error": f"Missing required field: {field}"}), 400
+    
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    try:
+        # Check if material exists and has enough quantity
+        cur.execute('SELECT * FROM raw_material WHERE id = %s', (data['materialId'],))
+        material = cur.fetchone()
+        
+        if not material:
+            conn.close()
+            return jsonify({"error": "Material not found"}), 404
+        
+        if material['weight'] < data['quantity']:
+            conn.close()
+            return jsonify({"error": "Not enough material available"}), 400
+        
+        # Deduct the issued quantity from the material
+        cur.execute(
+            'UPDATE raw_material SET weight = weight - %s WHERE id = %s',
+            (data['quantity'], data['materialId'])
+        )
+        
+        # In a real app, you'd record this issue in an issues table
+        # For now, just return success
+        
+        # Get staff name for the receipt
+        cur.execute('SELECT name FROM staff WHERE id = %s', (data['staffId'],))
+        staff = cur.fetchone()
+        
+        issue_data = {
+            "materialId": data['materialId'],
+            "materialName": material['name'],
+            "staffId": data['staffId'],
+            "staffName": staff['name'] if staff else "Unknown",
+            "quantity": data['quantity'],
+            "unit": data['unit'],
+            "date": data.get('issueDate', datetime.now().strftime('%Y-%m-%d')),
+            "notes": data.get('notes', '')
+        }
+        
+    except Exception as e:
+        conn.close()
+        return jsonify({"error": str(e)}), 500
+    
+    cur.close()
+    conn.close()
+    
+    return jsonify(issue_data), 200
 
 # Routes for Gold Balls API
 @app.route('/api/gold-balls', methods=['GET'])
