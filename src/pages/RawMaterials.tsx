@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -9,15 +10,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ArrowDownToLine, Plus, Search, Printer } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
-import { printReceipt, generateRawMaterialsReceipt } from '@/utils/printUtils';
+import { printReceipt } from '@/utils/printUtils';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 interface RawMaterial {
   id: number;
   name: string;
-  quantity: number;
+  weight: number;
   unit: string;
-  receivedDate: string;
+  received_date: string;
 }
 
 interface Staff {
@@ -25,7 +26,7 @@ interface Staff {
   name: string;
   position: string;
   phone: string;
-  joinDate: string;
+  join_date: string;
 }
 
 const fetchRawMaterials = async (): Promise<RawMaterial[]> => {
@@ -77,7 +78,8 @@ const issueMaterial = async (issueData: {
   });
   
   if (!response.ok) {
-    throw new Error('Failed to issue material');
+    const errorData = await response.json();
+    throw new Error(errorData.error || 'Failed to issue material');
   }
   
   return response.json();
@@ -143,13 +145,30 @@ const RawMaterials = () => {
     }
   });
 
+  // Function to get unique materials by name for the dropdown
+  const getUniqueMaterials = () => {
+    const uniqueNames = new Map();
+    materials.forEach(material => {
+      if (!uniqueNames.has(material.name)) {
+        uniqueNames.set(material.name, material);
+      } else {
+        // If we have multiple of the same name, update the one in the map to have the total weight
+        const existing = uniqueNames.get(material.name);
+        existing.weight += material.weight;
+      }
+    });
+    return Array.from(uniqueNames.values());
+  };
+
+  const uniqueMaterials = getUniqueMaterials();
+
   const addMaterialMutation = useMutation({
     mutationFn: async (materialData: Omit<RawMaterial, 'id'>) => {
       const apiData = {
         name: materialData.name,
-        weight: parseFloat(materialData.quantity as unknown as string),
+        weight: parseFloat(materialData.weight as unknown as string),
         unit: materialData.unit,
-        receivedDate: materialData.receivedDate
+        receivedDate: materialData.received_date
       };
       
       const response = await fetch('http://localhost:5000/api/raw-materials', {
@@ -202,7 +221,7 @@ const RawMaterials = () => {
     onError: (error) => {
       toast({
         title: "Error",
-        description: "Failed to issue material to staff.",
+        description: error.message || "Failed to issue material to staff.",
         variant: "destructive"
       });
       console.error("Issue material error:", error);
@@ -221,9 +240,9 @@ const RawMaterials = () => {
 
     addMaterialMutation.mutate({
       name: newMaterialName,
-      quantity: parseFloat(newMaterialQuantity),
+      weight: parseFloat(newMaterialQuantity),
       unit: newMaterialUnit,
-      receivedDate: newMaterialReceivedDate
+      received_date: newMaterialReceivedDate
     });
   };
 
@@ -297,6 +316,17 @@ const RawMaterials = () => {
       toast({
         title: "Missing information",
         description: "Please fill all required fields before issuing material.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    // Check if requested quantity exceeds available quantity
+    const materialObj = materials.find(m => m.id.toString() === selectedMaterial);
+    if (materialObj && parseFloat(quantity) > materialObj.weight) {
+      toast({
+        title: "Insufficient Quantity",
+        description: `Cannot issue ${quantity}${unit} of ${materialObj.name}. Only ${materialObj.weight}${materialObj.unit} available in inventory.`,
         variant: "destructive"
       });
       return;
@@ -460,7 +490,7 @@ const RawMaterials = () => {
                         <tr className="bg-muted/50">
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Material</th>
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Quantity</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Purchase Date</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Received Date</th>
                           <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Action</th>
                         </tr>
                       </thead>
@@ -468,8 +498,8 @@ const RawMaterials = () => {
                         {filteredMaterials.map((material) => (
                           <tr key={material.id}>
                             <td className="px-4 py-3 text-sm">{material.name}</td>
-                            <td className="px-4 py-3 text-sm">{material.quantity} {material.unit}</td>
-                            <td className="px-4 py-3 text-sm">{material.receivedDate}</td>
+                            <td className="px-4 py-3 text-sm">{material.weight} {material.unit}</td>
+                            <td className="px-4 py-3 text-sm">{material.received_date}</td>
                             <td className="px-4 py-3 text-right">
                               <Button 
                                 variant="ghost" 
@@ -516,7 +546,7 @@ const RawMaterials = () => {
                           ) : (
                             materials.map((material) => (
                               <SelectItem key={material.id} value={material.id.toString()}>
-                                {material.name} ({material.quantity}{material.unit})
+                                {material.name} ({material.weight}{material.unit})
                               </SelectItem>
                             ))
                           )}
