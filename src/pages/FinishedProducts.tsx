@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -12,7 +11,6 @@ import { useToast } from "@/hooks/use-toast";
 import { printReceipt, generateFinishedProductReceipt } from '@/utils/printUtils';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
-// API functions
 const fetchFinishedProducts = async () => {
   const response = await fetch('http://localhost:5000/api/finished-products');
   if (!response.ok) throw new Error('Failed to fetch finished products');
@@ -44,7 +42,6 @@ const addFinishedProduct = async (productData: any) => {
   return response.json();
 };
 
-// Helper function to group products by name and sum their weights
 const groupProductsByName = (products: any[]) => {
   if (!Array.isArray(products)) return [];
   
@@ -54,7 +51,6 @@ const groupProductsByName = (products: any[]) => {
     if (existingProduct) {
       existingProduct.weight += product.weight;
       existingProduct.count += 1;
-      // Add this product's id to the list of ids
       existingProduct.ids.push(product.id);
     } else {
       acc.push({
@@ -84,7 +80,6 @@ const FinishedProducts = () => {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   
-  // Queries
   const { 
     data: products = [], 
     isLoading: productsLoading, 
@@ -112,18 +107,15 @@ const FinishedProducts = () => {
     queryFn: fetchRawMaterials
   });
 
-  // Group products by name for the inventory view
   const groupedProducts = React.useMemo(() => {
     return groupProductsByName(products);
   }, [products]);
 
-  // Extract unique product types from existing products
   const uniqueProductTypes = React.useMemo(() => {
     if (!Array.isArray(products)) return [];
     
     const types = new Set<string>();
     products.forEach((product: any) => {
-      // Extract product type from name (assuming format like "Gold 24K Ring")
       const nameParts = product.name?.split(' ') || [];
       if (nameParts.length >= 3) {
         const productType = nameParts[nameParts.length - 1];
@@ -134,7 +126,6 @@ const FinishedProducts = () => {
     return Array.from(types);
   }, [products]);
 
-  // Filter products based on search term
   const filteredProducts = React.useMemo(() => {
     if (!Array.isArray(products)) return [];
     
@@ -146,7 +137,6 @@ const FinishedProducts = () => {
       : products;
   }, [products, searchTerm]);
 
-  // Filter grouped products based on search term
   const filteredGroupedProducts = React.useMemo(() => {
     if (!Array.isArray(groupedProducts)) return [];
     
@@ -158,7 +148,6 @@ const FinishedProducts = () => {
       : groupedProducts;
   }, [groupedProducts, searchTerm]);
 
-  // Add Product Mutation
   const addProductMutation = useMutation({
     mutationFn: addFinishedProduct,
     onSuccess: () => {
@@ -167,7 +156,6 @@ const FinishedProducts = () => {
         title: "Product added",
         description: "Finished product has been successfully added to inventory.",
       });
-      // Reset form
       setProductType('');
       setCustomProductType('');
       setMaterial('');
@@ -184,9 +172,7 @@ const FinishedProducts = () => {
     }
   });
 
-  // Function to handle receipt generation
   const handleGenerateReceipt = () => {
-    // Validate inputs
     if (!selectedStaff || (!productType && !customProductType) || !material || !weight) {
       toast({
         title: "Missing information",
@@ -207,7 +193,6 @@ const FinishedProducts = () => {
       return;
     }
     
-    // Find the selected raw material
     const selectedMaterial = rawMaterials.find((m: any) => m.id.toString() === material);
     if (!selectedMaterial) {
       toast({
@@ -221,7 +206,6 @@ const FinishedProducts = () => {
     const materialName = selectedMaterial.name;
     const finalProductType = customProductType || productType;
     
-    // Prepare data for receipt
     const receiptData = {
       staff: staffObj.name,
       product: `${materialName} ${finalProductType}`,
@@ -232,10 +216,6 @@ const FinishedProducts = () => {
       notes: qualityNotes
     };
 
-    // Generate receipt content
-    const receiptContent = generateFinishedProductReceipt(receiptData);
-    
-    // Print the receipt
     printReceipt('finished-product', receiptData)
       .then(success => {
         if (success) {
@@ -253,9 +233,7 @@ const FinishedProducts = () => {
       });
   };
 
-  // Function to handle product reception
   const handleReceiveProduct = () => {
-    // Validate inputs
     if (!selectedStaff || (!productType && !customProductType) || !material || !weight) {
       toast({
         title: "Missing information",
@@ -276,7 +254,6 @@ const FinishedProducts = () => {
       return;
     }
     
-    // Find the selected raw material
     const selectedMaterial = rawMaterials.find((m: any) => m.id.toString() === material);
     if (!selectedMaterial) {
       toast({
@@ -290,7 +267,6 @@ const FinishedProducts = () => {
     const materialName = selectedMaterial.name;
     const finalProductType = customProductType || productType;
     
-    // Create the product data
     const productData = {
       name: `${materialName} ${finalProductType}`,
       weight: parseFloat(weight),
@@ -299,19 +275,15 @@ const FinishedProducts = () => {
       staffId: parseInt(selectedStaff)
     };
 
-    // Add product to database
     addProductMutation.mutate(productData);
     
-    // Generate and print receipt
     handleGenerateReceipt();
   };
 
-  // Function to handle add product button
   const handleAddProduct = () => {
     setActiveTab('receive');
   };
 
-  // Handle tab change
   const handleTabChange = (value: string) => {
     setActiveTab(value);
   };

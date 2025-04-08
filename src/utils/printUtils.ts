@@ -105,6 +105,42 @@ export const generateDesignedBallsIssueReceipt = (staff: string, designedBalls: 
 };
 
 /**
+ * Generate finished product receipt
+ */
+export const generateFinishedProductReceipt = (data: {
+  staff: string;
+  product: string;
+  material: string;
+  weight: number;
+  unit: string;
+  date: string;
+  notes?: string;
+}) => {
+  return {
+    title: 'Finished Product Receipt',
+    ...data
+  };
+};
+
+/**
+ * Generate mala (gold chain) receipt
+ */
+export const generateMalaReceipt = (data: {
+  staff: string;
+  designedBalls: string;
+  quantity: number;
+  weight: number;
+  unit: string;
+  date: string;
+  notes?: string;
+}) => {
+  return {
+    title: 'Gold Chain (Mala) Receipt',
+    ...data
+  };
+};
+
+/**
  * Generate sales receipt
  */
 export const generateSalesReceipt = (customer: string, product: string, quantity: number, rate: number, total: number, paymentMethod: string, date: string, notes?: string) => {
@@ -118,5 +154,25 @@ export const generateSalesReceipt = (customer: string, product: string, quantity
     paymentMethod,
     date,
     notes
+  };
+};
+
+/**
+ * Overloaded generateSalesReceipt function to accept data object
+ */
+export const generateSalesReceipt2 = (data: {
+  customer: string;
+  product: string;
+  weight: number;
+  unit: string;
+  rate: number;
+  total: number;
+  date: string;
+  paymentMethod: string;
+  notes?: string;
+}) => {
+  return {
+    title: 'Sales Receipt',
+    ...data
   };
 };

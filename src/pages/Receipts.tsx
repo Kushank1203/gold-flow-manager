@@ -102,16 +102,14 @@ const Receipts = () => {
       return;
     }
     
-    const receiptData = {
-      staff: staffObj.name,
-      material: materialObj.name,
-      quantity: parseFloat(materialQuantity),
-      unit: materialObj.unit,
-      date: new Date().toISOString().split('T')[0],
-      notes: materialNotes
-    };
-    
-    const receiptContent = generateRawMaterialsReceipt(receiptData);
+    const receiptData = generateRawMaterialsReceipt(
+      staffObj.name,
+      materialObj.name,
+      parseFloat(materialQuantity),
+      materialObj.unit,
+      new Date().toISOString().split('T')[0],
+      materialNotes
+    );
     
     printReceipt('raw-materials', receiptData)
       .then(success => {
@@ -149,8 +147,6 @@ const Receipts = () => {
       notes: productNotes
     };
     
-    const receiptContent = generateFinishedProductReceipt(receiptData);
-    
     printReceipt('finished-product', receiptData)
       .then(success => {
         if (success) {
@@ -177,18 +173,16 @@ const Receipts = () => {
     
     const total = parseFloat(saleWeight) * parseFloat(saleRate);
     
-    const receiptData = {
-      customer: saleCustomer,
-      product: productObj.name,
-      weight: parseFloat(saleWeight),
-      unit: productObj.unit,
-      rate: parseFloat(saleRate),
-      total: total,
-      date: new Date().toISOString().split('T')[0],
-      paymentMethod: salePaymentMethod
-    };
-    
-    const receiptContent = generateSalesReceipt(receiptData);
+    const receiptData = generateSalesReceipt(
+      saleCustomer,
+      productObj.name,
+      parseFloat(saleWeight),
+      parseFloat(saleRate),
+      total,
+      salePaymentMethod,
+      new Date().toISOString().split('T')[0],
+      ""
+    );
     
     printReceipt('sale', receiptData)
       .then(success => {
@@ -202,18 +196,16 @@ const Receipts = () => {
 
   // Generate Receipt for Existing Sale
   const generateExistingSaleReceipt = (sale: any) => {
-    const receiptData = {
-      customer: sale.customer,
-      product: sale.product_name,
-      weight: sale.weight,
-      unit: 'g', // Default unit
-      rate: sale.amount / sale.weight,
-      total: sale.amount,
-      date: sale.date,
-      paymentMethod: sale.payment_method || 'gold'
-    };
-    
-    const receiptContent = generateSalesReceipt(receiptData);
+    const receiptData = generateSalesReceipt(
+      sale.customer,
+      sale.product_name,
+      sale.weight,
+      sale.amount / sale.weight,
+      sale.amount,
+      sale.payment_method || 'gold',
+      sale.date,
+      ""
+    );
     
     printReceipt('sale', receiptData)
       .then(success => {

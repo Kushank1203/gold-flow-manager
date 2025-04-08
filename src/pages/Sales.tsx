@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -126,10 +125,9 @@ const Sales = () => {
   };
 
   // Handle rate change
-  const handleRateChange = (e) => {
-    const newRate = e.target.value;
-    setRate(newRate);
-    calculateTotalGold(weight, newRate);
+  const handleRateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value;
+    setRate(value === "" ? 0 : parseFloat(value));
   };
 
   // Handle form submit
@@ -409,4 +407,3 @@ const Sales = () => {
 };
 
 export default Sales;
-
