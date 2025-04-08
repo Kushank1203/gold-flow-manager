@@ -95,6 +95,7 @@ const RawMaterials = () => {
   const [newMaterialName, setNewMaterialName] = useState('');
   const [newMaterialQuantity, setNewMaterialQuantity] = useState('');
   const [newMaterialUnit, setNewMaterialUnit] = useState('g');
+  const [newMaterialReceivedDate, setNewMaterialReceivedDate] = useState('');
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
 
   const { toast } = useToast();
@@ -146,7 +147,7 @@ const RawMaterials = () => {
     mutationFn: async (materialData: Omit<RawMaterial, 'id'>) => {
       const apiData = {
         name: materialData.name,
-        weight: materialData.quantity,
+        weight: parseFloat(materialData.quantity as unknown as string),
         unit: materialData.unit,
         receivedDate: materialData.receivedDate
       };
@@ -160,7 +161,8 @@ const RawMaterials = () => {
       });
       
       if (!response.ok) {
-        throw new Error('Failed to add raw material');
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to add raw material');
       }
       
       return response.json();
@@ -173,12 +175,13 @@ const RawMaterials = () => {
       });
       setNewMaterialName('');
       setNewMaterialQuantity('');
+      setNewMaterialReceivedDate('');
       setIsAddDialogOpen(false);
     },
     onError: (error) => {
       toast({
         title: "Error",
-        description: "Failed to add new material.",
+        description: `Failed to add new material: ${error.message}`,
         variant: "destructive"
       });
       console.error("Add material error:", error);
@@ -207,7 +210,7 @@ const RawMaterials = () => {
   });
 
   const handleAddMaterial = () => {
-    if (!newMaterialName || !newMaterialQuantity) {
+    if (!newMaterialName || !newMaterialQuantity || !newMaterialReceivedDate) {
       toast({
         title: "Missing information",
         description: "Please fill all required fields before adding a material.",
@@ -216,13 +219,11 @@ const RawMaterials = () => {
       return;
     }
 
-    const today = new Date().toISOString().split('T')[0];
-    
     addMaterialMutation.mutate({
       name: newMaterialName,
       quantity: parseFloat(newMaterialQuantity),
       unit: newMaterialUnit,
-      receivedDate: today
+      receivedDate: newMaterialReceivedDate
     });
   };
 
@@ -320,6 +321,7 @@ const RawMaterials = () => {
   useEffect(() => {
     const today = new Date().toISOString().split('T')[0];
     setIssueDate(today);
+    setNewMaterialReceivedDate(today);
   }, []);
 
   return (
@@ -381,6 +383,18 @@ const RawMaterials = () => {
                       </SelectContent>
                     </Select>
                   </div>
+                </div>
+                <div className="grid grid-cols-4 items-center gap-4">
+                  <Label htmlFor="receivedDate" className="text-right">
+                    Received Date
+                  </Label>
+                  <Input
+                    id="receivedDate"
+                    type="date"
+                    value={newMaterialReceivedDate}
+                    onChange={(e) => setNewMaterialReceivedDate(e.target.value)}
+                    className="col-span-3"
+                  />
                 </div>
               </div>
               <DialogFooter>
@@ -620,7 +634,6 @@ const RawMaterials = () => {
                 <div className="text-center py-8">
                   <p className="text-muted-foreground">Issue history will appear here when available.</p>
                 </div>
-                {/* History table will be implemented when API endpoint is ready */}
               </CardContent>
             </Card>
           </TabsContent>

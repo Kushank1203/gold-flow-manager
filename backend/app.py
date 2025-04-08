@@ -48,9 +48,7 @@ def init_db():
         name VARCHAR(100) NOT NULL,
         weight FLOAT NOT NULL,
         unit VARCHAR(10) NOT NULL,
-        purity VARCHAR(50),
         received_date DATE NOT NULL,
-        supplier VARCHAR(100),
         material_type VARCHAR(50) NOT NULL DEFAULT 'langdi'
     )
     ''')
@@ -108,7 +106,7 @@ def init_db():
         notes TEXT
     )
     ''')
-
+    
     cur.execute('''
     CREATE TABLE IF NOT EXISTS customer (
         id SERIAL PRIMARY KEY,
@@ -245,10 +243,11 @@ def add_raw_material():
     
     try:
         material_type = data.get('materialType', 'langdi')
+        # Updated query - removed purity and supplier parameters
         cur.execute(
-            'INSERT INTO raw_material (name, weight, unit, purity, received_date, supplier, material_type) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *',
-            (data['name'], float(data['quantity']), data['unit'], data.get('purity'), 
-             datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('supplier'), material_type)
+            'INSERT INTO raw_material (name, weight, unit, received_date, material_type) VALUES (%s, %s, %s, %s, %s) RETURNING *',
+            (data['name'], float(data['weight']), data['unit'], 
+             datetime.fromisoformat(data['receivedDate'].split('T')[0]), material_type)
         )
         new_material = cur.fetchone()
     except Exception as e:
@@ -267,10 +266,12 @@ def update_raw_material(material_id):
     conn = get_db_connection()
     cur = conn.cursor(cursor_factory=RealDictCursor)
     
+    # Updated query - removed purity and supplier parameters
     cur.execute(
-        'UPDATE raw_material SET name = %s, weight = %s, unit = %s, purity = %s, received_date = %s, supplier = %s, material_type = %s WHERE id = %s RETURNING *',
-        (data['name'], float(data['quantity']), data['unit'], data.get('purity'),
-         datetime.fromisoformat(data['receivedDate'].split('T')[0]), data.get('supplier'), data.get('materialType', 'langdi'), material_id)
+        'UPDATE raw_material SET name = %s, weight = %s, unit = %s, received_date = %s, material_type = %s WHERE id = %s RETURNING *',
+        (data['name'], float(data['weight']), data['unit'],
+         datetime.fromisoformat(data['receivedDate'].split('T')[0]), 
+         data.get('materialType', 'langdi'), material_id)
     )
     updated_material = cur.fetchone()
     
