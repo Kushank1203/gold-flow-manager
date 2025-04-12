@@ -56,12 +56,14 @@ def init_db():
     CREATE TABLE IF NOT EXISTS gold_balls (
         id SERIAL PRIMARY KEY,
         raw_material_id INTEGER REFERENCES raw_material(id),
+        name VARCHAR(100) NOT NULL,
         quantity INTEGER NOT NULL,
         weight FLOAT NOT NULL,
         unit VARCHAR(10) NOT NULL,
         produced_date DATE NOT NULL,
         staff_id INTEGER REFERENCES staff(id),
-        notes TEXT
+        notes TEXT,
+        is_issued BOOLEAN DEFAULT FALSE
     )
     ''')
     
@@ -380,8 +382,8 @@ def add_gold_balls():
     
     try:
         cur.execute(
-            'INSERT INTO gold_balls (raw_material_id, quantity, weight, unit, produced_date, staff_id, notes) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *',
-            (data['rawMaterialId'], data['quantity'], float(data['weight']), data['unit'],
+            'INSERT INTO gold_balls (raw_material_id, name, quantity, weight, unit, produced_date, staff_id, notes) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING *',
+            (data['rawMaterialId'], data.get('name', 'Unnamed'), data['quantity'], float(data['weight']), data['unit'],
              datetime.fromisoformat(data['producedDate'].split('T')[0]), data['staffId'], data.get('notes'))
         )
         new_gold_balls = cur.fetchone()
@@ -406,6 +408,74 @@ def add_gold_balls():
     conn.close()
     
     return jsonify(new_gold_balls), 201
+
+# Routes for Gold Balls Issue API
+@app.route('/api/gold-balls/issue', methods=['POST', 'OPTIONS'])
+def issue_gold_balls():
+    # Handle OPTIONS request for CORS
+    if request.method == 'OPTIONS':
+        response = jsonify({'status': 'ok'})
+        response.headers.add('Access-Control-Allow-Origin', '*')
+        response.headers.add('Access-Control-Allow-Headers', 'Content-Type')
+        response.headers.add('Access-Control-Allow-Methods', 'POST')
+        return response
+    
+    data = request.json
+    
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    try:
+        # Get the gold ball record
+        cur.execute('SELECT * FROM gold_balls WHERE id = %s', (data['goldBallsId'],))
+        gold_ball = cur.fetchone()
+        
+        if not gold_ball:
+            conn.close()
+            return jsonify({"error": "Gold ball not found"}), 404
+        
+        # Check if weight to issue is provided and valid
+        issue_weight = data.get('weight', gold_ball['weight'])
+        if float(issue_weight) > gold_ball['weight']:
+            conn.close()
+            return jsonify({"error": "Cannot issue more weight than available"}), 400
+        
+        # Update gold ball to mark as issued
+        cur.execute(
+            'UPDATE gold_balls SET is_issued = TRUE WHERE id = %s',
+            (data['goldBallsId'],)
+        )
+        
+        # Create an issue record (in a real application, you'd create a separate table)
+        issue_data = {
+            "goldBallsId": data['goldBallsId'],
+            "receivingStaffId": data['receivingStaffId'],
+            "name": data['name'],
+            "issueDate": data['issueDate'],
+            "notes": data.get('notes', ''),
+            "weight": issue_weight,
+            "unit": gold_ball['unit']
+        }
+        
+        # Get staff names for the receipt
+        cur.execute('SELECT name FROM staff WHERE id = %s', (data['receivingStaffId'],))
+        receiving_staff = cur.fetchone()
+        if receiving_staff:
+            issue_data['receivingStaffName'] = receiving_staff['name']
+        
+        cur.execute('SELECT name FROM staff WHERE id = %s', (gold_ball['staff_id'],))
+        issuing_staff = cur.fetchone()
+        if issuing_staff:
+            issue_data['issuingStaffName'] = issuing_staff['name']
+        
+    except Exception as e:
+        conn.close()
+        return jsonify({"error": str(e)}), 500
+    
+    cur.close()
+    conn.close()
+    
+    return jsonify(issue_data), 200
 
 # Routes for Designed Balls API
 @app.route('/api/designed-balls', methods=['GET'])

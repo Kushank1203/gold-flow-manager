@@ -58,7 +58,6 @@ const addGoldBalls = async (ballsData: any) => {
 };
 
 const issueGoldBalls = async (issueData: any) => {
-  // Use POST instead of OPTIONS by removing preflight handling
   const response = await fetch('http://localhost:5000/api/gold-balls/issue', {
     method: 'POST',
     headers: {
@@ -67,7 +66,10 @@ const issueGoldBalls = async (issueData: any) => {
     body: JSON.stringify(issueData),
   });
   
-  if (!response.ok) throw new Error('Failed to issue gold balls');
+  if (!response.ok) {
+    const errorData = await response.json();
+    throw new Error(errorData.error || 'Failed to issue gold balls');
+  }
   return response.json();
 };
 
@@ -76,11 +78,12 @@ const groupGoldBallsByMaterial = (goldBalls: any[]) => {
   if (!Array.isArray(goldBalls)) return [];
   
   const groupedBalls = goldBalls.reduce((acc, ball) => {
+    if (ball.is_issued) return acc; // Skip issued balls
+    
     const key = `${ball.raw_material_name}-${ball.staff_name}`;
     const existingGroup = acc.find(g => g.key === key);
     
     if (existingGroup) {
-      existingGroup.quantity += ball.quantity;
       existingGroup.weight += ball.weight;
       existingGroup.count += 1;
       existingGroup.ids.push(ball.id);
@@ -90,7 +93,6 @@ const groupGoldBallsByMaterial = (goldBalls: any[]) => {
         raw_material_name: ball.raw_material_name,
         staff_name: ball.staff_name,
         name: ball.name || "Unnamed",
-        quantity: ball.quantity,
         weight: ball.weight,
         unit: ball.unit,
         count: 1,
@@ -123,6 +125,7 @@ const GoldBalls = () => {
   const [issueName, setIssueName] = useState('');
   const [issueDate, setIssueDate] = useState<Date>(new Date());
   const [issueNotes, setIssueNotes] = useState('');
+  const [issueWeight, setIssueWeight] = useState('');
   
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -224,6 +227,7 @@ const GoldBalls = () => {
       setSelectedDesignerStaff('');
       setIssueName('');
       setIssueNotes('');
+      setIssueWeight('');
     },
     onError: (error: any) => {
       toast({
@@ -351,11 +355,21 @@ const GoldBalls = () => {
       return;
     }
     
-    const selectedBalls = goldBalls.find((b: any) => b.id.toString() === selectedBallsToIssue);
-    if (!selectedBalls) {
+    const selectedBall = goldBalls.find((b: any) => b.id.toString() === selectedBallsToIssue);
+    if (!selectedBall) {
       toast({
         title: "Gold balls not found",
         description: "Selected gold balls could not be found.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    const weightToIssue = issueWeight ? parseFloat(issueWeight) : selectedBall.weight;
+    if (weightToIssue > selectedBall.weight) {
+      toast({
+        title: "Invalid weight",
+        description: "Cannot issue more weight than available.",
         variant: "destructive"
       });
       return;
@@ -364,10 +378,10 @@ const GoldBalls = () => {
     // Prepare data for receipt
     const receiptData = {
       receivingStaff: designerObj.name,
-      issuingStaff: selectedBalls.staff_name,
-      goldBalls: selectedBalls.name,
-      weight: selectedBalls.weight,
-      unit: selectedBalls.unit,
+      issuingStaff: selectedBall.staff_name,
+      goldBalls: selectedBall.name,
+      weight: weightToIssue,
+      unit: selectedBall.unit,
       date: format(issueDate, 'yyyy-MM-dd'),
       notes: issueNotes
     };
@@ -402,11 +416,32 @@ const GoldBalls = () => {
       return;
     }
 
+    const selectedBall = goldBalls.find((b: any) => b.id.toString() === selectedBallsToIssue);
+    if (!selectedBall) {
+      toast({
+        title: "Gold ball not found",
+        description: "Selected gold ball could not be found.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    const weightToIssue = issueWeight ? parseFloat(issueWeight) : selectedBall.weight;
+    if (weightToIssue > selectedBall.weight) {
+      toast({
+        title: "Invalid weight",
+        description: "Cannot issue more weight than available.",
+        variant: "destructive"
+      });
+      return;
+    }
+
     // Create the issue data
     const issueData = {
       goldBallsId: parseInt(selectedBallsToIssue),
       receivingStaffId: parseInt(selectedDesignerStaff),
       name: issueName,
+      weight: weightToIssue,
       issueDate: format(issueDate, 'yyyy-MM-dd'),
       notes: issueNotes
     };
@@ -427,6 +462,10 @@ const GoldBalls = () => {
   const handleTabChange = (value: string) => {
     setActiveTab(value);
   };
+  
+  // Selected gold ball for issue
+  const selectedGoldBall = selectedBallsToIssue ? 
+    goldBalls.find((b: any) => b.id.toString() === selectedBallsToIssue) : null;
   
   // Filter raw materials to only show langdi type
   const langdiMaterials = rawMaterials.filter((material: any) => 
@@ -511,7 +550,6 @@ const GoldBalls = () => {
                         <TableHead>Ball Name</TableHead>
                         <TableHead>Raw Material</TableHead>
                         <TableHead>Staff</TableHead>
-                        <TableHead>Quantity</TableHead>
                         <TableHead>Total Weight</TableHead>
                         <TableHead className="text-right">Action</TableHead>
                       </TableRow>
@@ -522,7 +560,6 @@ const GoldBalls = () => {
                           <TableCell>{ball.name}</TableCell>
                           <TableCell>{ball.raw_material_name}</TableCell>
                           <TableCell>{ball.staff_name}</TableCell>
-                          <TableCell>{ball.quantity} balls</TableCell>
                           <TableCell>{ball.weight} {ball.unit}</TableCell>
                           <TableCell className="text-right">
                             <Button variant="ghost" size="sm" className="h-8 gap-1">
@@ -717,14 +754,16 @@ const GoldBalls = () => {
                             <SelectItem value="loading">Loading...</SelectItem>
                           ) : goldBallsError ? (
                             <SelectItem value="error">Error loading gold balls</SelectItem>
-                          ) : goldBalls.length === 0 ? (
+                          ) : goldBalls.filter(b => !b.is_issued).length === 0 ? (
                             <SelectItem value="none">No gold balls available</SelectItem>
                           ) : (
-                            goldBalls.map((ball: any) => (
-                              <SelectItem key={ball.id} value={ball.id.toString()}>
-                                {ball.name || "Gold"} Balls - ({ball.weight} {ball.unit})
-                              </SelectItem>
-                            ))
+                            goldBalls
+                              .filter(b => !b.is_issued)
+                              .map((ball: any) => (
+                                <SelectItem key={ball.id} value={ball.id.toString()}>
+                                  {ball.name || "Gold"} Balls - ({ball.weight} {ball.unit})
+                                </SelectItem>
+                              ))
                           )}
                         </SelectContent>
                       </Select>
@@ -792,6 +831,25 @@ const GoldBalls = () => {
                         </PopoverContent>
                       </Popover>
                     </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="issueWeight">Weight to Issue</Label>
+                    <div className="flex space-x-2">
+                      <Input 
+                        id="issueWeight" 
+                        type="number" 
+                        placeholder={selectedGoldBall ? `Max: ${selectedGoldBall.weight}` : '0.0'}
+                        value={issueWeight}
+                        onChange={(e) => setIssueWeight(e.target.value)}
+                      />
+                      <div className="w-20 flex items-center justify-center text-sm text-muted-foreground">
+                        {selectedGoldBall?.unit || 'g'}
+                      </div>
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Leave blank to issue the full weight ({selectedGoldBall?.weight || 0} {selectedGoldBall?.unit || 'g'})
+                    </p>
                   </div>
                   
                   <div className="space-y-2">
@@ -863,7 +921,6 @@ const GoldBalls = () => {
                         <TableHead>Date</TableHead>
                         <TableHead>Ball Name</TableHead>
                         <TableHead>Material</TableHead>
-                        <TableHead>Quantity</TableHead>
                         <TableHead>Weight</TableHead>
                         <TableHead>Staff</TableHead>
                         <TableHead>Action</TableHead>
@@ -875,7 +932,6 @@ const GoldBalls = () => {
                           <TableCell>{new Date(ball.produced_date).toLocaleDateString()}</TableCell>
                           <TableCell>{ball.name || "Unnamed"}</TableCell>
                           <TableCell>{ball.raw_material_name || "Unknown"}</TableCell>
-                          <TableCell>{ball.quantity} balls</TableCell>
                           <TableCell>{ball.weight} {ball.unit}</TableCell>
                           <TableCell>{ball.staff_name || "Unknown"}</TableCell>
                           <TableCell>
