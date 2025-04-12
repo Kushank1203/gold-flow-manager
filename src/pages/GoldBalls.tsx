@@ -16,6 +16,14 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { CalendarIcon } from "lucide-react";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 // API functions
 const fetchGoldBalls = async () => {
@@ -50,6 +58,7 @@ const addGoldBalls = async (ballsData: any) => {
 };
 
 const issueGoldBalls = async (issueData: any) => {
+  // Use POST instead of OPTIONS by removing preflight handling
   const response = await fetch('http://localhost:5000/api/gold-balls/issue', {
     method: 'POST',
     headers: {
@@ -103,7 +112,6 @@ const GoldBalls = () => {
   const [selectedRawMaterial, setSelectedRawMaterial] = useState('');
   const [ballName, setBallName] = useState('');
   const [receiveDate, setReceiveDate] = useState<Date>(new Date());
-  const [quantity, setQuantity] = useState('1'); // Default to 1
   const [weight, setWeight] = useState('');
   const [unit, setUnit] = useState('g');
   const [notes, setNotes] = useState('');
@@ -184,13 +192,12 @@ const GoldBalls = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['goldBalls'] });
       toast({
-        title: "Gold balls added",
+        title: "Gold balls received",
         description: "Gold balls have been successfully added to inventory.",
       });
       // Reset form
       setSelectedRawMaterial('');
       setBallName('');
-      setQuantity('1');
       setWeight('');
       setNotes('');
     },
@@ -266,7 +273,6 @@ const GoldBalls = () => {
       staff: staffObj.name,
       rawMaterial: material.name,
       name: ballName,
-      quantity: parseInt(quantity),
       weight: parseFloat(weight),
       unit: unit,
       date: format(receiveDate, 'yyyy-MM-dd'),
@@ -292,7 +298,7 @@ const GoldBalls = () => {
   };
 
   // Function to handle gold balls production
-  const handleProduceGoldBalls = () => {
+  const handleReceiveGoldBalls = () => {
     // Validate inputs
     if (!selectedStaff || !selectedRawMaterial || !ballName || !weight) {
       toast({
@@ -307,7 +313,7 @@ const GoldBalls = () => {
     const goldBallsData = {
       rawMaterialId: parseInt(selectedRawMaterial),
       name: ballName,
-      quantity: parseInt(quantity),
+      quantity: 1, // Fixed to 1 as per requirement
       weight: parseFloat(weight),
       unit: unit,
       producedDate: format(receiveDate, 'yyyy-MM-dd'),
@@ -414,7 +420,7 @@ const GoldBalls = () => {
 
   // Function to handle add gold balls button
   const handleAddGoldBalls = () => {
-    setActiveTab('produce');
+    setActiveTab('receive');
   };
 
   // Handle tab change
@@ -433,6 +439,17 @@ const GoldBalls = () => {
   // Filter staff to only show designers (if position is set)
   const designers = staff.filter((s: any) => 
     !s.position || s.position.toLowerCase().includes('design'));
+  
+  // Create a unique list of raw materials without duplicates for the dropdown
+  const uniqueRawMaterials = React.useMemo(() => {
+    const uniqueMaterialsMap = new Map();
+    rawMaterials.forEach((material: any) => {
+      if (!uniqueMaterialsMap.has(material.name)) {
+        uniqueMaterialsMap.set(material.name, material);
+      }
+    });
+    return Array.from(uniqueMaterialsMap.values());
+  }, [rawMaterials]);
   
   return (
     <MainLayout>
@@ -463,7 +480,7 @@ const GoldBalls = () => {
         <Tabs defaultValue="inventory" value={activeTab} onValueChange={handleTabChange}>
           <TabsList>
             <TabsTrigger value="inventory">Inventory</TabsTrigger>
-            <TabsTrigger value="produce">Produce Balls</TabsTrigger>
+            <TabsTrigger value="receive">Receive Balls</TabsTrigger>
             <TabsTrigger value="issue">Issue Balls</TabsTrigger>
             <TabsTrigger value="history">Production History</TabsTrigger>
           </TabsList>
@@ -488,46 +505,44 @@ const GoldBalls = () => {
                     No gold balls found. Add gold balls by clicking the "Add Gold Balls" button.
                   </div>
                 ) : (
-                  <div className="rounded-md border">
-                    <table className="min-w-full divide-y divide-border">
-                      <thead>
-                        <tr className="bg-muted/50">
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Ball Name</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Raw Material</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Quantity</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Total Weight</th>
-                          <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border bg-background">
-                        {filteredGroupedGoldBalls.map((ball: any) => (
-                          <tr key={ball.key}>
-                            <td className="px-4 py-3 text-sm">{ball.name}</td>
-                            <td className="px-4 py-3 text-sm">{ball.raw_material_name}</td>
-                            <td className="px-4 py-3 text-sm">{ball.staff_name}</td>
-                            <td className="px-4 py-3 text-sm">{ball.quantity} balls</td>
-                            <td className="px-4 py-3 text-sm">{ball.weight} {ball.unit}</td>
-                            <td className="px-4 py-3 text-right">
-                              <Button variant="ghost" size="sm" className="h-8 gap-1">
-                                View Details
-                              </Button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Ball Name</TableHead>
+                        <TableHead>Raw Material</TableHead>
+                        <TableHead>Staff</TableHead>
+                        <TableHead>Quantity</TableHead>
+                        <TableHead>Total Weight</TableHead>
+                        <TableHead className="text-right">Action</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredGroupedGoldBalls.map((ball: any) => (
+                        <TableRow key={ball.key}>
+                          <TableCell>{ball.name}</TableCell>
+                          <TableCell>{ball.raw_material_name}</TableCell>
+                          <TableCell>{ball.staff_name}</TableCell>
+                          <TableCell>{ball.quantity} balls</TableCell>
+                          <TableCell>{ball.weight} {ball.unit}</TableCell>
+                          <TableCell className="text-right">
+                            <Button variant="ghost" size="sm" className="h-8 gap-1">
+                              View Details
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 )}
               </CardContent>
             </Card>
           </TabsContent>
           
-          <TabsContent value="produce" className="pt-4">
+          <TabsContent value="receive" className="pt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Produce Gold Balls</CardTitle>
-                <CardDescription>Record production of gold balls from raw materials.</CardDescription>
+                <CardTitle className="text-lg">Receive Gold Balls</CardTitle>
+                <CardDescription>Record reception of gold balls from raw materials.</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="grid gap-6">
@@ -567,10 +582,10 @@ const GoldBalls = () => {
                             <SelectItem value="loading">Loading...</SelectItem>
                           ) : rawMaterialsError ? (
                             <SelectItem value="error">Error loading materials</SelectItem>
-                          ) : langdiMaterials.length === 0 ? (
+                          ) : uniqueRawMaterials.length === 0 ? (
                             <SelectItem value="none">No materials available</SelectItem>
                           ) : (
-                            langdiMaterials.map((m: any) => (
+                            uniqueRawMaterials.map((m: any) => (
                               <SelectItem key={m.id} value={m.id.toString()}>
                                 {m.name} ({m.weight} {m.unit})
                               </SelectItem>
@@ -665,7 +680,7 @@ const GoldBalls = () => {
                     <Printer className="h-4 w-4" /> Generate Receipt
                   </Button>
                   <Button 
-                    onClick={handleProduceGoldBalls}
+                    onClick={handleReceiveGoldBalls}
                     disabled={addGoldBallsMutation.isPending}
                   >
                     {addGoldBallsMutation.isPending ? (
@@ -674,7 +689,7 @@ const GoldBalls = () => {
                         Processing...
                       </>
                     ) : (
-                      <>Record Production</>
+                      <>Record Reception</>
                     )}
                   </Button>
                 </div>
@@ -842,30 +857,36 @@ const GoldBalls = () => {
                     No production history found.
                   </div>
                 ) : (
-                  <div className="rounded-md border">
-                    <table className="min-w-full divide-y divide-border">
-                      <thead>
-                        <tr className="bg-muted/50">
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Date</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Material</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Quantity</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Weight</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border bg-background">
-                        {filteredGoldBalls.map((ball: any) => (
-                          <tr key={ball.id}>
-                            <td className="px-4 py-3 text-sm">{new Date(ball.produced_date).toLocaleDateString()}</td>
-                            <td className="px-4 py-3 text-sm">{ball.raw_material_name || "Unknown"}</td>
-                            <td className="px-4 py-3 text-sm">{ball.quantity} balls</td>
-                            <td className="px-4 py-3 text-sm">{ball.weight} {ball.unit}</td>
-                            <td className="px-4 py-3 text-sm">{ball.staff_name || "Unknown"}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Ball Name</TableHead>
+                        <TableHead>Material</TableHead>
+                        <TableHead>Quantity</TableHead>
+                        <TableHead>Weight</TableHead>
+                        <TableHead>Staff</TableHead>
+                        <TableHead>Action</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredGoldBalls.map((ball: any) => (
+                        <TableRow key={ball.id}>
+                          <TableCell>{new Date(ball.produced_date).toLocaleDateString()}</TableCell>
+                          <TableCell>{ball.name || "Unnamed"}</TableCell>
+                          <TableCell>{ball.raw_material_name || "Unknown"}</TableCell>
+                          <TableCell>{ball.quantity} balls</TableCell>
+                          <TableCell>{ball.weight} {ball.unit}</TableCell>
+                          <TableCell>{ball.staff_name || "Unknown"}</TableCell>
+                          <TableCell>
+                            <Button variant="ghost" size="sm">
+                              {ball.is_issued ? "Issue" : "Receive"}
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 )}
               </CardContent>
             </Card>
@@ -877,4 +898,3 @@ const GoldBalls = () => {
 };
 
 export default GoldBalls;
-
