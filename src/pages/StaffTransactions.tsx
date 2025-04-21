@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -14,7 +13,8 @@ import {
   Search, 
   Printer, 
   Loader2, 
-  ArrowUpFromLine
+  ArrowUpFromLine,
+  Trash2
 } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
 import { printReceipt } from '@/utils/printUtils';
@@ -104,6 +104,17 @@ const addFinishedProduct = async (productData: any) => {
   });
   
   if (!response.ok) throw new Error('Failed to add finished product');
+  return response.json();
+};
+
+// Add delete function for transaction
+const deleteTransaction = async (type: "issue" | "receive", id: number) => {
+  const endpoint =
+    type === "issue"
+      ? `http://localhost:5000/api/raw-materials/issue/${id}`
+      : `http://localhost:5000/api/finished-products/${id}`;
+  const response = await fetch(endpoint, { method: "DELETE" });
+  if (!response.ok) throw new Error('Failed to delete transaction');
   return response.json();
 };
 
@@ -323,6 +334,26 @@ const StaffTransactions = () => {
       toast({
         title: "Error adding product",
         description: error.message || "Failed to add product. Please try again.",
+        variant: "destructive"
+      });
+    }
+  });
+
+  // New: Mutation for deleting transaction (works for both issue and receive)
+  const deleteTransactionMutation = useMutation({
+    mutationFn: ({ type, id }: { type: "issue" | "receive"; id: number }) =>
+      deleteTransaction(type, id),
+    onSuccess: () => {
+      queryClient.invalidateQueries();
+      toast({
+        title: "Deleted",
+        description: "Transaction deleted successfully"
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error deleting transaction",
+        description: error.message || "Failed to delete transaction.",
         variant: "destructive"
       });
     }
@@ -592,6 +623,12 @@ const StaffTransactions = () => {
   const handleTabChange = (value: string) => {
     setActiveTab(value);
   };
+
+  // Overwrite select material list to exclude weight
+  const materialNames = Array.from(
+    new Set((Array.isArray(materials) ? materials : []).map(m => m.name))
+  );
+  const staffNames = Array.isArray(staff) ? staff.map(s => ({ name: s.name, id: s.id })) : [];
   
   return (
     <MainLayout>
@@ -696,7 +733,7 @@ const StaffTransactions = () => {
           <TabsList>
             <TabsTrigger value="raw-materials">Raw Materials Inventory</TabsTrigger>
             <TabsTrigger value="issue-material">Issue to Staff</TabsTrigger>
-            <TabsTrigger value="finished-products">Finished Products</TabsTrigger>
+            <TabsTrigger value="inventory">Inventory</TabsTrigger>
             <TabsTrigger value="receive-products">Receive from Staff</TabsTrigger>
             <TabsTrigger value="history">Transaction History</TabsTrigger>
           </TabsList>
@@ -735,7 +772,7 @@ const StaffTransactions = () => {
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Material</th>
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Quantity</th>
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Received Date</th>
-                          <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Action</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Action</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border bg-background">
@@ -744,19 +781,7 @@ const StaffTransactions = () => {
                             <td className="px-4 py-3 text-sm">{material.name}</td>
                             <td className="px-4 py-3 text-sm">{material.weight} {material.unit}</td>
                             <td className="px-4 py-3 text-sm">{material.received_date}</td>
-                            <td className="px-4 py-3 text-right">
-                              <Button 
-                                variant="ghost" 
-                                size="sm" 
-                                className="h-8 gap-1"
-                                onClick={() => {
-                                  setSelectedMaterial(material.id.toString());
-                                  setActiveTab('issue-material');
-                                }}
-                              >
-                                <ArrowDownToLine className="h-4 w-4" /> Issue
-                              </Button>
-                            </td>
+                            <td className="px-4 py-3 text-sm">Added</td>
                           </tr>
                         ))}
                       </tbody>
@@ -786,13 +811,11 @@ const StaffTransactions = () => {
                         <SelectContent>
                           {materialsLoading ? (
                             <SelectItem value="loading" disabled>Loading materials...</SelectItem>
-                          ) : uniqueMaterials.length === 0 ? (
+                          ) : materialNames.length === 0 ? (
                             <SelectItem value="none" disabled>No materials available</SelectItem>
                           ) : (
-                            uniqueMaterials.map((material: any) => (
-                              <SelectItem key={material.id} value={material.id.toString()}>
-                                {material.name} ({material.weight}{material.unit})
-                              </SelectItem>
+                            materialNames.map((name) => (
+                              <SelectItem key={name} value={name}>{name}</SelectItem>
                             ))
                           )}
                         </SelectContent>
@@ -888,12 +911,14 @@ const StaffTransactions = () => {
             </Card>
           </TabsContent>
           
-          {/* Finished Products Tab */}
-          <TabsContent value="finished-products" className="pt-4">
+          {/* Inventory Tab */}
+          <TabsContent value="inventory" className="pt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Finished Products Inventory</CardTitle>
-                <CardDescription>Currently available finished products.</CardDescription>
+                <CardTitle className="text-lg">Inventory</CardTitle>
+                <CardDescription>
+                  All material/batch transactions (issue to staff / receive from staff).
+                </CardDescription>
               </CardHeader>
               <CardContent>
                 {productsLoading ? (
@@ -902,33 +927,34 @@ const StaffTransactions = () => {
                   </div>
                 ) : productsError ? (
                   <div className="py-8 text-center text-red-500">
-                    Error loading products. Please try again.
+                    Error loading inventory. Please try again.
                   </div>
-                ) : filteredGroupedProducts.length === 0 ? (
+                ) : filteredProducts.length === 0 ? (
                   <div className="py-8 text-center text-muted-foreground">
-                    No products found. Receive products by clicking the "Receive from Staff" tab.
+                    No inventory transactions found.
                   </div>
                 ) : (
                   <div className="rounded-md border">
                     <table className="min-w-full divide-y divide-border">
                       <thead>
                         <tr className="bg-muted/50">
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Product</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Total Weight</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Count</th>
-                          <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Action</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Product/Ball Name</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Weight</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff Name</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Action</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border bg-background">
-                        {filteredGroupedProducts.map((product: any) => (
-                          <tr key={product.name}>
-                            <td className="px-4 py-3 text-sm">{product.name}</td>
+                        {filteredProducts.map((product: any) => (
+                          <tr key={product.id}>
+                            <td className="px-4 py-3 text-sm">{product.name || product.ball_name || '-'}</td>
                             <td className="px-4 py-3 text-sm">{product.weight} {product.unit}</td>
-                            <td className="px-4 py-3 text-sm">{product.count}</td>
-                            <td className="px-4 py-3 text-right">
-                              <Button variant="ghost" size="sm" className="h-8 gap-1">
-                                View Details
-                              </Button>
+                            <td className="px-4 py-3 text-sm">{product.staff_name ?? 'N/A'}</td>
+                            <td className="px-4 py-3 text-sm">
+                              {product.transaction_type === "issue"
+                                ? "Issue"
+                                : "Received"
+                              }
                             </td>
                           </tr>
                         ))}
@@ -1080,7 +1106,7 @@ const StaffTransactions = () => {
                 </div>
               </CardContent>
               <CardFooter className="flex justify-between">
-                <Button variant="outline" onClick={() => setActiveTab('finished-products')}>Cancel</Button>
+                <Button variant="outline" onClick={() => setActiveTab('inventory')}>Cancel</Button>
                 <div className="flex space-x-2">
                   <Button 
                     variant="outline" 
@@ -1113,16 +1139,13 @@ const StaffTransactions = () => {
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">Transaction History</CardTitle>
-                <CardDescription>Record of all products received from staff.</CardDescription>
+                <CardDescription>Complete record of all material and finished product transactions.</CardDescription>
               </CardHeader>
               <CardContent>
+                {/* Combine history from issue and receive */}
                 {productsLoading ? (
                   <div className="flex items-center justify-center py-8">
                     <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-                  </div>
-                ) : productsError ? (
-                  <div className="py-8 text-center text-red-500">
-                    Error loading history. Please try again.
                   </div>
                 ) : filteredProducts.length === 0 ? (
                   <div className="py-8 text-center text-muted-foreground">
@@ -1134,23 +1157,38 @@ const StaffTransactions = () => {
                       <thead>
                         <tr className="bg-muted/50">
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Date</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Product</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Product/Ball Name</th>
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Weight</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff</th>
-                          <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Status</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff Name</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Action</th>
+                          <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Delete</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border bg-background">
-                        {filteredProducts.map((product: any) => (
-                          <tr key={product.id}>
-                            <td className="px-4 py-3 text-sm">{new Date(product.receivedDate).toLocaleDateString()}</td>
-                            <td className="px-4 py-3 text-sm">{product.name}</td>
-                            <td className="px-4 py-3 text-sm">{product.weight} {product.unit}</td>
-                            <td className="px-4 py-3 text-sm">{product.staff_name || "Unknown"}</td>
-                            <td className="px-4 py-3 text-sm text-right">
-                              <span className="inline-flex items-center rounded-full px-2 py-1 text-xs font-medium bg-green-100 text-green-800">
-                                Received
-                              </span>
+                        {filteredProducts.map((txn: any) => (
+                          <tr key={txn.id}>
+                            <td className="px-4 py-3 text-sm">{txn.receivedDate ? new Date(txn.receivedDate).toLocaleDateString() : '-'}</td>
+                            <td className="px-4 py-3 text-sm">{txn.name || txn.ball_name || '-'}</td>
+                            <td className="px-4 py-3 text-sm">{txn.weight} {txn.unit}</td>
+                            <td className="px-4 py-3 text-sm">{txn.staff_name ?? "N/A"}</td>
+                            <td className="px-4 py-3 text-sm">
+                              {txn.transaction_type === "issue"
+                                ? "Issue"
+                                : "Received"}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => deleteTransactionMutation.mutate({
+                                  type: txn.transaction_type === "issue" ? "issue" : "receive",
+                                  id: txn.id
+                                })}
+                                disabled={deleteTransactionMutation.isPending}
+                                title="Delete Transaction"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
                             </td>
                           </tr>
                         ))}
