@@ -1,3 +1,4 @@
+
 import React from "react";
 import { NavLink } from "react-router-dom";
 import { cn } from "@/lib/utils";
@@ -15,14 +16,8 @@ import {
   Users,
   ShoppingBag,
   UserCircle2,
-  FileBarChart2,
   Menu,
-  Layers,
-  CircleDollarSign,
   Factory,
-  CircleDot,
-  Paintbrush,
-  Link,
 } from "lucide-react";
 
 import { useLocation } from "react-router-dom";

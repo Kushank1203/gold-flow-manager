@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -8,12 +9,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { 
-  ArrowDownToLine, 
   Plus, 
   Search, 
   Printer, 
   Loader2, 
-  ArrowUpFromLine,
   Trash2
 } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
@@ -146,28 +145,25 @@ const groupProductsByName = (products: any[]) => {
 const StaffTransactions = () => {
   // Shared state
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeTab, setActiveTab] = useState('raw-materials');
+  const [activeTab, setActiveTab] = useState('issue-material');
   const [selectedStaff, setSelectedStaff] = useState('');
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   // Raw Materials state
   const [selectedMaterial, setSelectedMaterial] = useState('');
-  const [quantity, setQuantity] = useState('');
+  const [weight, setWeight] = useState('');
   const [unit, setUnit] = useState('g');
   const [issueDate, setIssueDate] = useState('');
   const [notes, setNotes] = useState('');
   const [newMaterialName, setNewMaterialName] = useState('');
-  const [newMaterialQuantity, setNewMaterialQuantity] = useState('');
-  const [newMaterialUnit, setNewMaterialUnit] = useState('g');
-  const [newMaterialReceivedDate, setNewMaterialReceivedDate] = useState('');
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
 
   // Finished Products state
   const [productType, setProductType] = useState('');
   const [customProductType, setCustomProductType] = useState('');
   const [material, setMaterial] = useState('');
-  const [weight, setWeight] = useState('');
+  const [productWeight, setProductWeight] = useState('');
   const [productUnit, setProductUnit] = useState('g');
   const [description, setDescription] = useState('');
   const [qualityNotes, setQualityNotes] = useState('');
@@ -224,22 +220,14 @@ const StaffTransactions = () => {
     queryFn: fetchFinishedProducts
   });
 
-  // Function to get unique materials by name for the dropdown
-  const getUniqueMaterials = () => {
-    const uniqueNames = new Map();
-    materials.forEach(material => {
-      if (!uniqueNames.has(material.name)) {
-        uniqueNames.set(material.name, material);
-      } else {
-        // If we have multiple of the same name, update the one in the map to have the total weight
-        const existing = uniqueNames.get(material.name);
-        existing.weight += material.weight;
-      }
-    });
-    return Array.from(uniqueNames.values());
-  };
-
-  const uniqueMaterials = getUniqueMaterials();
+  // Get unique material names for the dropdown (just the names, not including weight)
+  const materialNames = React.useMemo(() => {
+    if (!Array.isArray(materials)) return [];
+    
+    // Get unique material names
+    const uniqueNames = Array.from(new Set(materials.map(material => material.name)));
+    return uniqueNames;
+  }, [materials]);
 
   // Memoized products
   const groupedProducts = React.useMemo(() => {
@@ -266,9 +254,9 @@ const StaffTransactions = () => {
     mutationFn: async (materialData: any) => {
       const apiData = {
         name: materialData.name,
-        weight: parseFloat(materialData.weight),
-        unit: materialData.unit,
-        receivedDate: materialData.receivedDate
+        weight: 0, // Default weight
+        unit: "g", // Default unit
+        receivedDate: new Date().toISOString().split('T')[0]
       };
       
       return addRawMaterial(apiData);
@@ -280,8 +268,6 @@ const StaffTransactions = () => {
         description: "New raw material added successfully.",
       });
       setNewMaterialName('');
-      setNewMaterialQuantity('');
-      setNewMaterialReceivedDate('');
       setIsAddDialogOpen(false);
     },
     onError: (error: any) => {
@@ -326,7 +312,7 @@ const StaffTransactions = () => {
       setProductType('');
       setCustomProductType('');
       setMaterial('');
-      setWeight('');
+      setProductWeight('');
       setDescription('');
       setQualityNotes('');
     },
@@ -339,7 +325,7 @@ const StaffTransactions = () => {
     }
   });
 
-  // New: Mutation for deleting transaction (works for both issue and receive)
+  // Mutation for deleting transaction
   const deleteTransactionMutation = useMutation({
     mutationFn: ({ type, id }: { type: "issue" | "receive"; id: number }) =>
       deleteTransaction(type, id),
@@ -359,13 +345,7 @@ const StaffTransactions = () => {
     }
   });
 
-  // Filter functions
-  const filteredMaterials = searchTerm 
-    ? materials.filter(material => 
-        material.name.toLowerCase().includes(searchTerm.toLowerCase())
-      )
-    : materials;
-    
+  // Filter functions  
   const filteredProducts = React.useMemo(() => {
     if (!Array.isArray(products)) return [];
     
@@ -390,33 +370,30 @@ const StaffTransactions = () => {
 
   // Handler functions - Raw Materials
   const handleAddMaterial = () => {
-    if (!newMaterialName || !newMaterialQuantity || !newMaterialReceivedDate) {
+    if (!newMaterialName) {
       toast({
         title: "Missing information",
-        description: "Please fill all required fields before adding a material.",
+        description: "Please enter a material name before adding.",
         variant: "destructive"
       });
       return;
     }
 
     addMaterialMutation.mutate({
-      name: newMaterialName,
-      weight: parseFloat(newMaterialQuantity),
-      unit: newMaterialUnit,
-      receivedDate: newMaterialReceivedDate
+      name: newMaterialName
     });
   };
 
   const resetIssueForm = () => {
     setSelectedMaterial('');
     setSelectedStaff('');
-    setQuantity('');
+    setWeight('');
     setIssueDate('');
     setNotes('');
   };
   
   const handleGenerateIssueReceipt = () => {
-    if (!selectedMaterial || !selectedStaff || !quantity) {
+    if (!selectedMaterial || !selectedStaff || !weight) {
       toast({
         title: "Missing information",
         description: "Please fill all required fields before generating a receipt.",
@@ -425,18 +402,9 @@ const StaffTransactions = () => {
       return;
     }
 
-    const materialObj = materials.find(m => m.id.toString() === selectedMaterial);
+    const materialName = selectedMaterial;
     const staffObj = staff.find(s => s.id.toString() === selectedStaff);
     
-    if (!materialObj) {
-      toast({
-        title: "Material not found",
-        description: "Selected material not found in inventory.",
-        variant: "destructive"
-      });
-      return;
-    }
-
     if (!staffObj) {
       toast({
         title: "Staff not found",
@@ -448,8 +416,8 @@ const StaffTransactions = () => {
 
     const receiptData = {
       staff: staffObj.name,
-      material: materialObj.name,
-      quantity: parseFloat(quantity),
+      material: materialName,
+      quantity: parseFloat(weight),
       unit: unit,
       date: new Date().toISOString().split('T')[0],
       notes: notes
@@ -473,7 +441,7 @@ const StaffTransactions = () => {
   };
 
   const handleIssueMaterial = () => {
-    if (!selectedMaterial || !selectedStaff || !quantity) {
+    if (!selectedMaterial || !selectedStaff || !weight) {
       toast({
         title: "Missing information",
         description: "Please fill all required fields before issuing material.",
@@ -482,21 +450,22 @@ const StaffTransactions = () => {
       return;
     }
 
-    // Check if requested quantity exceeds available quantity
-    const materialObj = materials.find(m => m.id.toString() === selectedMaterial);
-    if (materialObj && parseFloat(quantity) > materialObj.weight) {
+    // Find the material ID by name
+    const materialObj = materials.find(m => m.name === selectedMaterial);
+    
+    if (!materialObj) {
       toast({
-        title: "Insufficient Quantity",
-        description: `Cannot issue ${quantity}${unit} of ${materialObj.name}. Only ${materialObj.weight}${materialObj.unit} available in inventory.`,
+        title: "Material not found",
+        description: `Could not find material with name: ${selectedMaterial}`,
         variant: "destructive"
       });
       return;
     }
 
     issueMaterialMutation.mutate({
-      materialId: parseInt(selectedMaterial),
+      materialId: materialObj.id,
       staffId: parseInt(selectedStaff),
-      quantity: parseFloat(quantity),
+      quantity: parseFloat(weight),
       unit: unit,
       issueDate: issueDate || new Date().toISOString().split('T')[0],
       notes: notes || undefined
@@ -505,7 +474,7 @@ const StaffTransactions = () => {
 
   // Handler functions - Finished Products
   const handleGenerateProductReceipt = () => {
-    if (!selectedStaff || (!productType && !customProductType) || !material || !weight) {
+    if (!selectedStaff || (!productType && !customProductType) || !material || !productWeight) {
       toast({
         title: "Missing information",
         description: "Please fill all required fields before generating a receipt.",
@@ -525,8 +494,8 @@ const StaffTransactions = () => {
       return;
     }
     
-    const selectedMaterial = materials.find((m: any) => m.id.toString() === material);
-    if (!selectedMaterial) {
+    const materialObj = materials.find((m: any) => m.name === material);
+    if (!materialObj) {
       toast({
         title: "Material not found",
         description: "Selected material could not be found.",
@@ -535,14 +504,14 @@ const StaffTransactions = () => {
       return;
     }
     
-    const materialName = selectedMaterial.name;
+    const materialName = materialObj.name;
     const finalProductType = customProductType || productType;
     
     const receiptData = {
       staff: staffObj.name,
       product: `${materialName} ${finalProductType}`,
       material: materialName,
-      weight: parseFloat(weight),
+      weight: parseFloat(productWeight),
       unit: productUnit,
       date: new Date().toISOString().split('T')[0],
       notes: qualityNotes
@@ -566,7 +535,7 @@ const StaffTransactions = () => {
   };
 
   const handleReceiveProduct = () => {
-    if (!selectedStaff || (!productType && !customProductType) || !material || !weight) {
+    if (!selectedStaff || (!productType && !customProductType) || !material || !productWeight) {
       toast({
         title: "Missing information",
         description: "Please fill all required fields before receiving product.",
@@ -574,34 +543,12 @@ const StaffTransactions = () => {
       });
       return;
     }
-
-    const staffObj = staff.find((s: any) => s.id.toString() === selectedStaff);
     
-    if (!staffObj) {
-      toast({
-        title: "Staff not found",
-        description: "Selected staff could not be found.",
-        variant: "destructive"
-      });
-      return;
-    }
-    
-    const selectedMaterial = materials.find((m: any) => m.id.toString() === material);
-    if (!selectedMaterial) {
-      toast({
-        title: "Material not found",
-        description: "Selected material could not be found.",
-        variant: "destructive"
-      });
-      return;
-    }
-    
-    const materialName = selectedMaterial.name;
     const finalProductType = customProductType || productType;
     
     const productData = {
-      name: `${materialName} ${finalProductType}`,
-      weight: parseFloat(weight),
+      name: `${material} ${finalProductType}`,
+      weight: parseFloat(productWeight),
       unit: productUnit,
       receivedDate: new Date().toISOString().split('T')[0],
       staffId: parseInt(selectedStaff)
@@ -616,19 +563,12 @@ const StaffTransactions = () => {
   useEffect(() => {
     const today = new Date().toISOString().split('T')[0];
     setIssueDate(today);
-    setNewMaterialReceivedDate(today);
   }, []);
 
   // Handle tab change
   const handleTabChange = (value: string) => {
     setActiveTab(value);
   };
-
-  // Overwrite select material list to exclude weight
-  const materialNames = Array.from(
-    new Set((Array.isArray(materials) ? materials : []).map(m => m.name))
-  );
-  const staffNames = Array.isArray(staff) ? staff.map(s => ({ name: s.name, id: s.id })) : [];
   
   return (
     <MainLayout>
@@ -650,7 +590,7 @@ const StaffTransactions = () => {
                 <DialogHeader>
                   <DialogTitle>Add New Raw Material</DialogTitle>
                   <DialogDescription>
-                    Add details about the new raw material to your inventory.
+                    Enter the name of the new material to add to your inventory.
                   </DialogDescription>
                 </DialogHeader>
                 <div className="grid gap-4 py-4">
@@ -662,44 +602,6 @@ const StaffTransactions = () => {
                       id="name"
                       value={newMaterialName}
                       onChange={(e) => setNewMaterialName(e.target.value)}
-                      className="col-span-3"
-                    />
-                  </div>
-                  <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="quantity" className="text-right">
-                      Quantity
-                    </Label>
-                    <div className="col-span-3 flex space-x-2">
-                      <Input
-                        id="quantity"
-                        value={newMaterialQuantity}
-                        onChange={(e) => setNewMaterialQuantity(e.target.value)}
-                        type="number"
-                        className="flex-1"
-                      />
-                      <Select
-                        value={newMaterialUnit}
-                        onValueChange={setNewMaterialUnit}
-                      >
-                        <SelectTrigger className="w-24">
-                          <SelectValue placeholder="Unit" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="g">grams</SelectItem>
-                          <SelectItem value="kg">kg</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="receivedDate" className="text-right">
-                      Received Date
-                    </Label>
-                    <Input
-                      id="receivedDate"
-                      type="date"
-                      value={newMaterialReceivedDate}
-                      onChange={(e) => setNewMaterialReceivedDate(e.target.value)}
                       className="col-span-3"
                     />
                   </div>
@@ -729,74 +631,19 @@ const StaffTransactions = () => {
           </div>
         </div>
         
-        <Tabs defaultValue="raw-materials" value={activeTab} onValueChange={handleTabChange}>
+        <Tabs defaultValue="issue-material" value={activeTab} onValueChange={handleTabChange}>
           <TabsList>
-            <TabsTrigger value="raw-materials">Raw Materials Inventory</TabsTrigger>
             <TabsTrigger value="issue-material">Issue to Staff</TabsTrigger>
             <TabsTrigger value="inventory">Inventory</TabsTrigger>
             <TabsTrigger value="receive-products">Receive from Staff</TabsTrigger>
             <TabsTrigger value="history">Transaction History</TabsTrigger>
           </TabsList>
           
-          {/* Raw Materials Inventory Tab */}
-          <TabsContent value="raw-materials" className="pt-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg">Raw Materials Inventory</CardTitle>
-                <CardDescription>Current stock of raw materials in your inventory.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {materialsLoading ? (
-                  <div className="text-center py-4">Loading inventory data...</div>
-                ) : materialsError ? (
-                  <div className="text-center py-4 text-red-500">
-                    Error loading inventory data. The server might be offline.
-                  </div>
-                ) : materials.length === 0 ? (
-                  <div className="text-center py-8">
-                    <p className="text-muted-foreground mb-4">No raw materials in inventory</p>
-                    <Button 
-                      variant="outline" 
-                      onClick={() => setIsAddDialogOpen(true)}
-                      className="gap-2"
-                    >
-                      <Plus className="h-4 w-4" />
-                      Add Your First Material
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="rounded-md border">
-                    <table className="min-w-full divide-y divide-border">
-                      <thead>
-                        <tr className="bg-muted/50">
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Material</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Quantity</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Received Date</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border bg-background">
-                        {filteredMaterials.map((material) => (
-                          <tr key={material.id}>
-                            <td className="px-4 py-3 text-sm">{material.name}</td>
-                            <td className="px-4 py-3 text-sm">{material.weight} {material.unit}</td>
-                            <td className="px-4 py-3 text-sm">{material.received_date}</td>
-                            <td className="px-4 py-3 text-sm">Added</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-          
           {/* Issue Materials Tab */}
           <TabsContent value="issue-material" className="pt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Issue Raw Materials</CardTitle>
+                <CardTitle className="text-lg">Issue to Staff</CardTitle>
                 <CardDescription>Assign raw materials to staff members for processing.</CardDescription>
               </CardHeader>
               <CardContent>
@@ -823,14 +670,14 @@ const StaffTransactions = () => {
                     </div>
                     
                     <div className="space-y-2">
-                      <Label htmlFor="quantity">Quantity</Label>
+                      <Label htmlFor="weight">Weight</Label>
                       <div className="flex space-x-2">
                         <Input 
-                          id="quantity" 
+                          id="weight" 
                           type="number" 
                           placeholder="0.0" 
-                          value={quantity}
-                          onChange={(e) => setQuantity(e.target.value)}
+                          value={weight}
+                          onChange={(e) => setWeight(e.target.value)}
                         />
                         <Select value={unit} onValueChange={setUnit}>
                           <SelectTrigger className="w-20">
@@ -970,7 +817,7 @@ const StaffTransactions = () => {
           <TabsContent value="receive-products" className="pt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Receive Finished Product</CardTitle>
+                <CardTitle className="text-lg">Receive from Staff</CardTitle>
                 <CardDescription>Record finished products received from staff.</CardDescription>
               </CardHeader>
               <CardContent>
@@ -1048,12 +895,12 @@ const StaffTransactions = () => {
                             <SelectItem value="loading">Loading...</SelectItem>
                           ) : materialsError ? (
                             <SelectItem value="error">Error loading materials</SelectItem>
-                          ) : uniqueMaterials.length === 0 ? (
+                          ) : materialNames.length === 0 ? (
                             <SelectItem value="none">No materials available</SelectItem>
                           ) : (
-                            uniqueMaterials.map((m: any) => (
-                              <SelectItem key={m.id} value={m.id.toString()}>
-                                {m.name} ({m.weight} {m.unit})
+                            materialNames.map((name: string) => (
+                              <SelectItem key={name} value={name}>
+                                {name}
                               </SelectItem>
                             ))
                           )}
@@ -1068,8 +915,8 @@ const StaffTransactions = () => {
                           id="weight" 
                           type="number" 
                           placeholder="0.0" 
-                          value={weight}
-                          onChange={(e) => setWeight(e.target.value)}
+                          value={productWeight}
+                          onChange={(e) => setProductWeight(e.target.value)}
                         />
                         <Select value={productUnit} onValueChange={setProductUnit}>
                           <SelectTrigger className="w-20">
