@@ -46,7 +46,7 @@ def init_db():
             phone VARCHAR(20),
             email VARCHAR(100),
             address TEXT,
-            created_date DATE NOT NULL
+            created_date DATE NOT NULL DEFAULT CURRENT_DATE
         )
     ''')
     # Staff table
@@ -56,7 +56,7 @@ def init_db():
             name VARCHAR(100) NOT NULL,
             position VARCHAR(100),
             phone VARCHAR(20),
-            join_date DATE
+            join_date DATE DEFAULT CURRENT_DATE
         )
     ''')
     # Material issuance (issue to staff)
@@ -134,7 +134,7 @@ def add_material():
     conn.close()
     return jsonify(material), 201
 
-# STAFF API (keep as existing, but edit table)
+# STAFF API
 @app.route('/api/staff', methods=['GET'])
 def get_staff():
     conn = get_db_connection()
@@ -144,6 +144,71 @@ def get_staff():
     cur.close()
     conn.close()
     return jsonify(staff)
+
+@app.route('/api/staff', methods=['POST'])
+def add_staff():
+    data = request.json
+    name = data.get('name')
+    position = data.get('position')
+    phone = data.get('phone')
+    join_date = data.get('joinDate', datetime.utcnow().date())
+    
+    if not name:
+        return jsonify({'error': 'Staff name required'}), 400
+    
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('''
+        INSERT INTO staff (name, position, phone, join_date)
+        VALUES (%s, %s, %s, %s) RETURNING *
+    ''', (name, position, phone, join_date))
+    
+    staff = cur.fetchone()
+    cur.close()
+    conn.close()
+    return jsonify(staff), 201
+
+@app.route('/api/staff/<int:staff_id>', methods=['PUT'])
+def update_staff(staff_id):
+    data = request.json
+    name = data.get('name')
+    position = data.get('position')
+    phone = data.get('phone')
+    join_date = data.get('joinDate')
+    
+    if not name:
+        return jsonify({'error': 'Staff name required'}), 400
+    
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('''
+        UPDATE staff
+        SET name = %s, position = %s, phone = %s, join_date = %s
+        WHERE id = %s RETURNING *
+    ''', (name, position, phone, join_date, staff_id))
+    
+    staff = cur.fetchone()
+    cur.close()
+    conn.close()
+    
+    if not staff:
+        return jsonify({'error': 'Staff not found'}), 404
+        
+    return jsonify(staff)
+
+@app.route('/api/staff/<int:staff_id>', methods=['DELETE'])
+def delete_staff(staff_id):
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute("DELETE FROM staff WHERE id = %s RETURNING id", (staff_id,))
+    result = cur.fetchone()
+    cur.close()
+    conn.close()
+    
+    if not result:
+        return jsonify({'error': 'Staff not found'}), 404
+        
+    return jsonify({'message': 'Staff deleted successfully'})
 
 # ISSUING API
 @app.route('/api/materials/issue', methods=['POST'])
@@ -171,14 +236,25 @@ def issue_material():
                    RETURNING *''',
                  (material_id, staff_id, weight, unit, issue_date, notes))
     issued = cur.fetchone()
+
+    # Create receipt
+    cur.execute("INSERT INTO receipts (transaction_type, transaction_id) VALUES ('issue', %s) RETURNING id", (issued['id'],))
+    receipt = cur.fetchone()
+
     cur.close()
     conn.close()
+    
+    # Add receipt id to the response
+    issued['receipt_id'] = receipt['id'] if receipt else None
     return jsonify(issued), 201
 
 @app.route('/api/materials/issue/<int:issue_id>', methods=['DELETE'])
 def delete_issue(issue_id):
     conn = get_db_connection()
     cur = conn.cursor()
+    # Delete associated receipt first
+    cur.execute("DELETE FROM receipts WHERE transaction_type = 'issue' AND transaction_id = %s", (issue_id,))
+    # Delete the issuance
     cur.execute("DELETE FROM material_issuance WHERE id=%s", (issue_id,))
     deleted = cur.rowcount > 0
     cur.close()
@@ -211,14 +287,25 @@ def receive_material():
                 VALUES (%s, %s, %s, %s, %s, %s) RETURNING *''',
                 (material_id, staff_id, weight, unit, receive_date, notes))
     received = cur.fetchone()
+    
+    # Create receipt
+    cur.execute("INSERT INTO receipts (transaction_type, transaction_id) VALUES ('receive', %s) RETURNING id", (received['id'],))
+    receipt = cur.fetchone()
+
     cur.close()
     conn.close()
+    
+    # Add receipt id to the response
+    received['receipt_id'] = receipt['id'] if receipt else None
     return jsonify(received), 201
 
 @app.route('/api/materials/receive/<int:receive_id>', methods=['DELETE'])
 def delete_receive(receive_id):
     conn = get_db_connection()
     cur = conn.cursor()
+    # Delete associated receipt first
+    cur.execute("DELETE FROM receipts WHERE transaction_type = 'receive' AND transaction_id = %s", (receive_id,))
+    # Delete the receive record
     cur.execute("DELETE FROM receive_product WHERE id=%s", (receive_id,))
     deleted = cur.rowcount > 0
     cur.close()
@@ -258,7 +345,7 @@ def delete_inventory(txn_id, action):
     else:
         return jsonify({"error": "Invalid action"}), 400
 
-# CUSTOMERS + SALES + RECEIPTS API OMITTED FOR SPACE (keep same as previous, scoped to customers, sales, receipts)
+# CUSTOMERS API
 @app.route('/api/customers', methods=['GET'])
 def get_customers():
     conn = get_db_connection()
@@ -269,6 +356,71 @@ def get_customers():
     conn.close()
     return jsonify(customers)
 
+@app.route('/api/customers', methods=['POST'])
+def add_customer():
+    data = request.json
+    name = data.get('name')
+    phone = data.get('phone')
+    email = data.get('email')
+    address = data.get('address')
+    
+    if not name:
+        return jsonify({'error': 'Customer name is required'}), 400
+    
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('''
+        INSERT INTO customers (name, phone, email, address, created_date)
+        VALUES (%s, %s, %s, %s, CURRENT_DATE) RETURNING *
+    ''', (name, phone, email, address))
+    
+    customer = cur.fetchone()
+    cur.close()
+    conn.close()
+    return jsonify(customer), 201
+
+@app.route('/api/customers/<int:customer_id>', methods=['PUT'])
+def update_customer(customer_id):
+    data = request.json
+    name = data.get('name')
+    phone = data.get('phone')
+    email = data.get('email')
+    address = data.get('address')
+    
+    if not name:
+        return jsonify({'error': 'Customer name is required'}), 400
+    
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute('''
+        UPDATE customers
+        SET name = %s, phone = %s, email = %s, address = %s
+        WHERE id = %s RETURNING *
+    ''', (name, phone, email, address, customer_id))
+    
+    customer = cur.fetchone()
+    cur.close()
+    conn.close()
+    
+    if not customer:
+        return jsonify({'error': 'Customer not found'}), 404
+        
+    return jsonify(customer)
+
+@app.route('/api/customers/<int:customer_id>', methods=['DELETE'])
+def delete_customer(customer_id):
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute("DELETE FROM customers WHERE id = %s RETURNING id", (customer_id,))
+    result = cur.fetchone()
+    cur.close()
+    conn.close()
+    
+    if not result:
+        return jsonify({'error': 'Customer not found'}), 404
+        
+    return jsonify({'message': 'Customer deleted successfully'})
+
 # healthcheck route
 @app.route('/api/health', methods=['GET'])
 def health_check():
@@ -277,4 +429,3 @@ def health_check():
 if __name__ == '__main__':
     init_db()
     app.run(debug=True)
-

@@ -6,21 +6,24 @@ export type ReceiptType =
   | 'raw-materials' 
   | 'finished-product' 
   | 'sale' 
-  | 'gold-balls' 
-  | 'designed-balls' 
-  | 'gold-balls-issue'
-  | 'designed-balls-issue' 
-  | 'mala';
+  | 'issue' 
+  | 'receive';
 
 /**
  * Generic print receipt function
+ * In a real application, this would connect to a printer via RS232
  */
 export const printReceipt = async (type: ReceiptType, data: any): Promise<boolean> => {
   console.log(`Printing ${type} receipt with data:`, data);
   
-  // In a real application, this would connect to a printer API
+  // In a real application, this would connect to a printer API via RS232
   // For now, we'll simulate a successful print
   return new Promise(resolve => {
+    // Simulate printer connection and printing via RS232
+    console.log('Opening RS232 connection to printer...');
+    console.log('Sending data to printer...');
+    console.log('Closing printer connection');
+    
     setTimeout(() => {
       resolve(true);
     }, 1500);

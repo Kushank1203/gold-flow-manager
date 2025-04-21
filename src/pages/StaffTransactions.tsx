@@ -1,7 +1,4 @@
 
-// NOTE: File is very long, here is a highly optimized/new version using the new backend schema!
-// The structure is now: Add Material, Issue to Staff, Receive from Staff, Inventory, Transaction History
-
 import React, { useState, useMemo } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -12,10 +9,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import {
-  Plus, Search, Printer, Loader2, Trash2
+  Plus, Printer, Loader2, Trash2
 } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
-import { printReceipt } from '@/utils/printUtils';
+import { printReceipt, generateRawMaterialsReceipt, generateFinishedProductReceipt } from '@/utils/printUtils';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 const fetchMaterials = async () => {
@@ -132,10 +129,37 @@ const StaffTransactions = () => {
       toast({title: "Failed", description: e.message, variant: "destructive"});
     }
   });
+  
   const issueMaterialMutation = useMutation({
     mutationFn: issueMaterial,
-    onSuccess: () => {
+    onSuccess: (data) => {
       queryClient.invalidateQueries({queryKey: ['inventory']});
+      
+      // Print receipt if receipt_id is present
+      if (data.receipt_id) {
+        // Find material and staff names for the receipt
+        const material = materials.find((m: any) => m.id === data.material_id);
+        const staffMember = staff.find((s: any) => s.id === data.staff_id);
+        
+        // Generate receipt data
+        const receiptData = generateRawMaterialsReceipt(
+          staffMember?.name || 'Unknown',
+          material?.name || 'Unknown',
+          data.weight, 
+          data.unit,
+          new Date(data.issue_date).toLocaleDateString(),
+          data.notes
+        );
+        
+        // Save receipt data for printing
+        setCurrentReceipt({
+          type: 'issue',
+          data: receiptData
+        });
+        
+        toast({title: "Receipt Generated", description: "Receipt has been generated for this transaction."});
+      }
+      
       resetIssueForm();
       toast({title: "Success", description: "Material issued to staff."});
     },
@@ -143,10 +167,38 @@ const StaffTransactions = () => {
       toast({title: "Error", description: e.message, variant: "destructive"});
     }
   });
+  
   const receiveMaterialMutation = useMutation({
     mutationFn: receiveMaterial,
-    onSuccess: () => {
+    onSuccess: (data) => {
       queryClient.invalidateQueries({queryKey: ['inventory']});
+      
+      // Print receipt if receipt_id is present
+      if (data.receipt_id) {
+        // Find material and staff names for the receipt
+        const material = materials.find((m: any) => m.id === data.material_id);
+        const staffMember = staff.find((s: any) => s.id === data.staff_id);
+        
+        // Generate receipt data
+        const receiptData = generateFinishedProductReceipt({
+          staff: staffMember?.name || 'Unknown',
+          product: material?.name || 'Unknown',
+          material: material?.name || 'Unknown',
+          weight: data.weight,
+          unit: data.unit,
+          date: new Date(data.receive_date).toLocaleDateString(),
+          notes: data.notes
+        });
+        
+        // Save receipt data for printing
+        setCurrentReceipt({
+          type: 'receive',
+          data: receiptData
+        });
+        
+        toast({title: "Receipt Generated", description: "Receipt has been generated for this transaction."});
+      }
+      
       resetReceiveForm();
       toast({title: "Success", description: "Material received from staff."});
     },
@@ -165,6 +217,44 @@ const StaffTransactions = () => {
       toast({title: "Error deleting transaction", description: e.message, variant:"destructive"});
     }
   });
+
+  // Receipt state for printing
+  const [currentReceipt, setCurrentReceipt] = useState<{
+    type: 'issue' | 'receive',
+    data: any
+  } | null>(null);
+
+  // Print receipt
+  const handlePrintReceipt = async () => {
+    if (!currentReceipt) return;
+    
+    try {
+      const success = await printReceipt(
+        currentReceipt.type === 'issue' ? 'raw-materials' : 'finished-product', 
+        currentReceipt.data
+      );
+      
+      if (success) {
+        toast({
+          title: "Print Success",
+          description: "Receipt has been sent to the printer"
+        });
+      } else {
+        toast({
+          title: "Print Failed",
+          description: "Failed to print receipt",
+          variant: "destructive"
+        });
+      }
+    } catch (error) {
+      console.error('Print error:', error);
+      toast({
+        title: "Print Error",
+        description: "An error occurred while printing",
+        variant: "destructive"
+      });
+    }
+  };
 
   // Form reset
   const resetIssueForm = () => {
@@ -218,6 +308,28 @@ const StaffTransactions = () => {
             </DialogContent>
           </Dialog>
         </div>
+        
+        {/* Receipt Print Button */}
+        {currentReceipt && (
+          <div className="mb-4">
+            <Card className="bg-muted/30 border-dashed">
+              <CardContent className="pt-4 flex justify-between items-center">
+                <div>
+                  <h3 className="font-medium">Receipt Generated</h3>
+                  <p className="text-sm text-muted-foreground">
+                    {currentReceipt.type === 'issue' 
+                      ? 'Issue to staff receipt ready for printing' 
+                      : 'Receive from staff receipt ready for printing'}
+                  </p>
+                </div>
+                <Button className="gap-2" onClick={handlePrintReceipt}>
+                  <Printer className="h-4 w-4" /> Print Receipt
+                </Button>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+        
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList>
             <TabsTrigger value="issue">Issue to Staff</TabsTrigger>
