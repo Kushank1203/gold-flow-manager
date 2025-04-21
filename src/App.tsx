@@ -6,14 +6,10 @@ import { ThemeProvider } from '@/components/ui/theme-provider';
 
 // Import pages
 import Dashboard from '@/pages/Dashboard';
-import RawMaterials from '@/pages/RawMaterials';
+import StaffTransactions from '@/pages/StaffTransactions';
 import Staff from '@/pages/Staff';
-import FinishedProducts from '@/pages/FinishedProducts';
 import Sales from '@/pages/Sales';
 import Customers from '@/pages/Customers';
-import GoldBalls from '@/pages/GoldBalls';
-import DesignedBalls from '@/pages/DesignedBalls';
-import GoldChains from '@/pages/GoldChains';
 import NotFound from '@/pages/NotFound';
 import Index from '@/pages/Index';
 
@@ -35,12 +31,8 @@ function App() {
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/raw-materials" element={<RawMaterials />} />
+            <Route path="/staff-transactions" element={<StaffTransactions />} />
             <Route path="/staff" element={<Staff />} />
-            <Route path="/finished-products" element={<FinishedProducts />} />
-            <Route path="/gold-balls" element={<GoldBalls />} />
-            <Route path="/designed-balls" element={<DesignedBalls />} />
-            <Route path="/gold-chains" element={<GoldChains />} />
             <Route path="/sales" element={<Sales />} />
             <Route path="/customers" element={<Customers />} />
             <Route path="*" element={<NotFound />} />

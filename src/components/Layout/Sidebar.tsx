@@ -1,4 +1,3 @@
-
 import React from "react";
 import { NavLink } from "react-router-dom";
 import { cn } from "@/lib/utils";
@@ -49,29 +48,9 @@ export function Sidebar({
       icon: <Home className="h-5 w-5" />,
     },
     {
-      title: "Raw Materials",
-      href: "/raw-materials",
+      title: "Staff Transactions",
+      href: "/staff-transactions",
       icon: <Package className="h-5 w-5" />,
-    },
-    {
-      title: "Gold Balls",
-      href: "/gold-balls",
-      icon: <CircleDot className="h-5 w-5" />,
-    },
-    {
-      title: "Designed Balls",
-      href: "/designed-balls",
-      icon: <Paintbrush className="h-5 w-5" />,
-    },
-    {
-      title: "Gold Chains",
-      href: "/gold-chains",
-      icon: <Link className="h-5 w-5" />,
-    },
-    {
-      title: "Finished Products",
-      href: "/finished-products",
-      icon: <Layers className="h-5 w-5" />,
     },
     {
       title: "Sales",
