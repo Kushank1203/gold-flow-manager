@@ -1,5 +1,8 @@
 
-import React, { useState, useEffect } from 'react';
+// NOTE: File is very long, here is a highly optimized/new version using the new backend schema!
+// The structure is now: Add Material, Issue to Staff, Receive from Staff, Inventory, Transaction History
+
+import React, { useState, useMemo } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -8,568 +11,182 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { 
-  Plus, 
-  Search, 
-  Printer, 
-  Loader2, 
-  Trash2
+import {
+  Plus, Search, Printer, Loader2, Trash2
 } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
 import { printReceipt } from '@/utils/printUtils';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
-// Interface definitions
-interface RawMaterial {
-  id: number;
-  name: string;
-  weight: number;
-  unit: string;
-  received_date: string;
-}
-
-interface Staff {
-  id: number;
-  name: string;
-  position: string;
-  phone: string;
-  join_date: string;
-}
-
-interface FinishedProduct {
-  id: number;
-  name: string;
-  weight: number;
-  unit: string;
-  receivedDate: string;
-  staffId: number;
-  staff_name?: string;
-}
-
-// API Functions
-const fetchRawMaterials = async (): Promise<RawMaterial[]> => {
-  const response = await fetch('http://localhost:5000/api/raw-materials');
-  if (!response.ok) throw new Error('Failed to fetch raw materials');
+const fetchMaterials = async () => {
+  const response = await fetch('http://localhost:5000/api/materials');
+  if (!response.ok) throw new Error('Failed to fetch materials');
   return response.json();
 };
 
-const fetchStaff = async (): Promise<Staff[]> => {
+const fetchStaff = async () => {
   const response = await fetch('http://localhost:5000/api/staff');
   if (!response.ok) throw new Error('Failed to fetch staff data');
   return response.json();
 };
 
-const fetchFinishedProducts = async () => {
-  const response = await fetch('http://localhost:5000/api/finished-products');
-  if (!response.ok) throw new Error('Failed to fetch finished products');
+const fetchInventory = async () => {
+  const response = await fetch('http://localhost:5000/api/inventory');
+  if (!response.ok) throw new Error('Failed to fetch inventory');
   return response.json();
 };
 
-const addRawMaterial = async (materialData: any) => {
-  const response = await fetch('http://localhost:5000/api/raw-materials', {
+const addMaterial = async (data: any) => {
+  const response = await fetch('http://localhost:5000/api/materials', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(materialData),
+    body: JSON.stringify(data),
   });
-  
   if (!response.ok) {
     const errorData = await response.json();
-    throw new Error(errorData.error || 'Failed to add raw material');
+    throw new Error(errorData.error || 'Failed to add material');
   }
-  
   return response.json();
 };
 
-const issueMaterial = async (issueData: any) => {
-  const response = await fetch('http://localhost:5000/api/raw-materials/issue', {
+const issueMaterial = async (data: any) => {
+  const response = await fetch('http://localhost:5000/api/materials/issue', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(issueData),
+    headers: { 'Content-Type': 'application/json'},
+    body: JSON.stringify(data)
   });
-  
   if (!response.ok) {
-    const errorData = await response.json();
-    throw new Error(errorData.error || 'Failed to issue material');
+    const err = await response.json();
+    throw new Error(err.error || "Failed to issue material.");
   }
-  
   return response.json();
 };
 
-const addFinishedProduct = async (productData: any) => {
-  const response = await fetch('http://localhost:5000/api/finished-products', {
+const receiveMaterial = async (data: any) => {
+  const response = await fetch('http://localhost:5000/api/materials/receive', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(productData),
+    headers: { 'Content-Type': 'application/json'},
+    body: JSON.stringify(data)
   });
-  
-  if (!response.ok) throw new Error('Failed to add finished product');
+  if (!response.ok) {
+    const err = await response.json();
+    throw new Error(err.error || "Failed to receive material.");
+  }
   return response.json();
 };
 
-// Add delete function for transaction
-const deleteTransaction = async (type: "issue" | "receive", id: number) => {
-  const endpoint =
-    type === "issue"
-      ? `http://localhost:5000/api/raw-materials/issue/${id}`
-      : `http://localhost:5000/api/finished-products/${id}`;
-  const response = await fetch(endpoint, { method: "DELETE" });
-  if (!response.ok) throw new Error('Failed to delete transaction');
+const deleteInventory = async ({action, id}: {action: string, id: number}) => {
+  const response = await fetch(`http://localhost:5000/api/inventory/${action}/${id}`, {
+    method: 'DELETE'
+  });
+  if (!response.ok) {
+    const err = await response.json();
+    throw new Error(err.error || "Failed to delete transaction.");
+  }
   return response.json();
-};
-
-// Utility function to group products by name
-const groupProductsByName = (products: any[]) => {
-  if (!Array.isArray(products)) return [];
-  
-  const groupedProducts = products.reduce((acc, product) => {
-    const existingProduct = acc.find(p => p.name === product.name);
-    
-    if (existingProduct) {
-      existingProduct.weight += product.weight;
-      existingProduct.count += 1;
-      existingProduct.ids.push(product.id);
-    } else {
-      acc.push({
-        ...product,
-        count: 1,
-        ids: [product.id]
-      });
-    }
-    
-    return acc;
-  }, []);
-  
-  return groupedProducts;
 };
 
 const StaffTransactions = () => {
-  // Shared state
-  const [searchTerm, setSearchTerm] = useState('');
-  const [activeTab, setActiveTab] = useState('issue-material');
-  const [selectedStaff, setSelectedStaff] = useState('');
-  const { toast } = useToast();
+  const {toast} = useToast();
   const queryClient = useQueryClient();
 
-  // Raw Materials state
-  const [selectedMaterial, setSelectedMaterial] = useState('');
+  // Query hooks
+  const { data: materials = [], isLoading: loadingMaterials } = useQuery({
+    queryKey: ['materials'],
+    queryFn: fetchMaterials
+  });
+  const { data: staff = [], isLoading: loadingStaff } = useQuery({
+    queryKey: ['staff'],
+    queryFn: fetchStaff
+  });
+  const { data: inventory = [], isLoading: loadingInventory } = useQuery({
+    queryKey: ['inventory'],
+    queryFn: fetchInventory
+  });
+
+  // Add Material dialog
+  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+  const [newMaterialName, setNewMaterialName] = useState('');
+
+  // Issue/Receive states
+  const [selectedMaterialId, setSelectedMaterialId] = useState('');
+  const [selectedStaffId, setSelectedStaffId] = useState('');
   const [weight, setWeight] = useState('');
   const [unit, setUnit] = useState('g');
-  const [issueDate, setIssueDate] = useState('');
+  const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState('');
-  const [newMaterialName, setNewMaterialName] = useState('');
-  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
 
-  // Finished Products state
-  const [productType, setProductType] = useState('');
-  const [customProductType, setCustomProductType] = useState('');
-  const [material, setMaterial] = useState('');
-  const [productWeight, setProductWeight] = useState('');
-  const [productUnit, setProductUnit] = useState('g');
-  const [description, setDescription] = useState('');
-  const [qualityNotes, setQualityNotes] = useState('');
-  
-  // Query hooks
-  const { 
-    data: materials = [], 
-    isLoading: materialsLoading, 
-    error: materialsError 
-  } = useQuery({
-    queryKey: ['raw-materials'],
-    queryFn: fetchRawMaterials,
-    meta: {
-      onSettled: (data, error) => {
-        if (error) {
-          toast({
-            title: "Error",
-            description: "Failed to load raw materials data. Server might be offline.",
-            variant: "destructive"
-          });
-          console.error("Error fetching raw materials:", error);
-        }
-      }
-    }
-  });
+  // Tab
+  const [activeTab, setActiveTab] = useState('issue');
 
-  const { 
-    data: staff = [], 
-    isLoading: staffLoading, 
-    error: staffError 
-  } = useQuery({
-    queryKey: ['staff'],
-    queryFn: fetchStaff,
-    meta: {
-      onSettled: (data, error) => {
-        if (error) {
-          toast({
-            title: "Error",
-            description: "Failed to load staff data. Server might be offline.",
-            variant: "destructive"
-          });
-          console.error("Error fetching staff:", error);
-        }
-      }
-    }
-  });
-  
-  const { 
-    data: products = [], 
-    isLoading: productsLoading, 
-    error: productsError 
-  } = useQuery({
-    queryKey: ['finishedProducts'],
-    queryFn: fetchFinishedProducts
-  });
-
-  // Get unique material names for the dropdown (just the names, not including weight)
-  const materialNames = React.useMemo(() => {
-    if (!Array.isArray(materials)) return [];
-    
-    // Get unique material names
-    const uniqueNames = Array.from(new Set(materials.map(material => material.name)));
-    return uniqueNames;
-  }, [materials]);
-
-  // Memoized products
-  const groupedProducts = React.useMemo(() => {
-    return groupProductsByName(products);
-  }, [products]);
-
-  const uniqueProductTypes = React.useMemo(() => {
-    if (!Array.isArray(products)) return [];
-    
-    const types = new Set<string>();
-    products.forEach((product: any) => {
-      const nameParts = product.name?.split(' ') || [];
-      if (nameParts.length >= 3) {
-        const productType = nameParts[nameParts.length - 1];
-        if (productType) types.add(productType);
-      }
-    });
-    
-    return Array.from(types);
-  }, [products]);
-
-  // Mutation hooks
+  // Mutations
   const addMaterialMutation = useMutation({
-    mutationFn: async (materialData: any) => {
-      const apiData = {
-        name: materialData.name,
-        weight: 0, // Default weight
-        unit: "g", // Default unit
-        receivedDate: new Date().toISOString().split('T')[0]
-      };
-      
-      return addRawMaterial(apiData);
-    },
+    mutationFn: addMaterial,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['raw-materials'] });
-      toast({
-        title: "Success",
-        description: "New raw material added successfully.",
-      });
+      queryClient.invalidateQueries({queryKey: ['materials']});
       setNewMaterialName('');
       setIsAddDialogOpen(false);
+      toast({title: "Success", description: "Material added."});
     },
-    onError: (error: any) => {
-      toast({
-        title: "Error",
-        description: `Failed to add new material: ${error.message}`,
-        variant: "destructive"
-      });
-      console.error("Add material error:", error);
+    onError: (e: any) => {
+      toast({title: "Failed", description: e.message, variant: "destructive"});
     }
   });
-
   const issueMaterialMutation = useMutation({
     mutationFn: issueMaterial,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['raw-materials'] });
-      toast({
-        title: "Success",
-        description: "Material issued successfully to staff.",
-      });
-      handleGenerateIssueReceipt();
+      queryClient.invalidateQueries({queryKey: ['inventory']});
       resetIssueForm();
+      toast({title: "Success", description: "Material issued to staff."});
     },
-    onError: (error: any) => {
-      toast({
-        title: "Error",
-        description: error.message || "Failed to issue material to staff.",
-        variant: "destructive"
-      });
-      console.error("Issue material error:", error);
+    onError: (e: any) => {
+      toast({title: "Error", description: e.message, variant: "destructive"});
     }
   });
-
-  const addProductMutation = useMutation({
-    mutationFn: addFinishedProduct,
+  const receiveMaterialMutation = useMutation({
+    mutationFn: receiveMaterial,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['finishedProducts'] });
-      toast({
-        title: "Product added",
-        description: "Finished product has been successfully added to inventory.",
-      });
-      setProductType('');
-      setCustomProductType('');
-      setMaterial('');
-      setProductWeight('');
-      setDescription('');
-      setQualityNotes('');
+      queryClient.invalidateQueries({queryKey: ['inventory']});
+      resetReceiveForm();
+      toast({title: "Success", description: "Material received from staff."});
     },
-    onError: (error: any) => {
-      toast({
-        title: "Error adding product",
-        description: error.message || "Failed to add product. Please try again.",
-        variant: "destructive"
-      });
+    onError: (e: any) => {
+      toast({title: "Error", description: e.message, variant: "destructive"});
     }
   });
 
-  // Mutation for deleting transaction
   const deleteTransactionMutation = useMutation({
-    mutationFn: ({ type, id }: { type: "issue" | "receive"; id: number }) =>
-      deleteTransaction(type, id),
+    mutationFn: deleteInventory,
     onSuccess: () => {
-      queryClient.invalidateQueries();
-      toast({
-        title: "Deleted",
-        description: "Transaction deleted successfully"
-      });
+      queryClient.invalidateQueries({queryKey: ['inventory']});
+      toast({title: "Deleted", description: "Transaction deleted"});
     },
-    onError: (error: any) => {
-      toast({
-        title: "Error deleting transaction",
-        description: error.message || "Failed to delete transaction.",
-        variant: "destructive"
-      });
+    onError: (e: any) => {
+      toast({title: "Error deleting transaction", description: e.message, variant:"destructive"});
     }
   });
 
-  // Filter functions  
-  const filteredProducts = React.useMemo(() => {
-    if (!Array.isArray(products)) return [];
-    
-    return searchTerm 
-      ? products.filter((product: any) => 
-          product.name?.toLowerCase().includes(searchTerm.toLowerCase()) || 
-          (product.staff_name && product.staff_name.toLowerCase().includes(searchTerm.toLowerCase()))
-        )
-      : products;
-  }, [products, searchTerm]);
-
-  const filteredGroupedProducts = React.useMemo(() => {
-    if (!Array.isArray(groupedProducts)) return [];
-    
-    return searchTerm 
-      ? groupedProducts.filter((product: any) => 
-          product.name?.toLowerCase().includes(searchTerm.toLowerCase()) || 
-          (product.staff_name && product.staff_name.toLowerCase().includes(searchTerm.toLowerCase()))
-        )
-      : groupedProducts;
-  }, [groupedProducts, searchTerm]);
-
-  // Handler functions - Raw Materials
-  const handleAddMaterial = () => {
-    if (!newMaterialName) {
-      toast({
-        title: "Missing information",
-        description: "Please enter a material name before adding.",
-        variant: "destructive"
-      });
-      return;
-    }
-
-    addMaterialMutation.mutate({
-      name: newMaterialName
-    });
-  };
-
+  // Form reset
   const resetIssueForm = () => {
-    setSelectedMaterial('');
-    setSelectedStaff('');
+    setSelectedMaterialId('');
+    setSelectedStaffId('');
     setWeight('');
-    setIssueDate('');
+    setUnit('g');
+    setDate(new Date().toISOString().split('T')[0]);
     setNotes('');
   };
-  
-  const handleGenerateIssueReceipt = () => {
-    if (!selectedMaterial || !selectedStaff || !weight) {
-      toast({
-        title: "Missing information",
-        description: "Please fill all required fields before generating a receipt.",
-        variant: "destructive"
-      });
-      return;
-    }
-
-    const materialName = selectedMaterial;
-    const staffObj = staff.find(s => s.id.toString() === selectedStaff);
-    
-    if (!staffObj) {
-      toast({
-        title: "Staff not found",
-        description: "Selected staff not found.",
-        variant: "destructive"
-      });
-      return;
-    }
-
-    const receiptData = {
-      staff: staffObj.name,
-      material: materialName,
-      quantity: parseFloat(weight),
-      unit: unit,
-      date: new Date().toISOString().split('T')[0],
-      notes: notes
-    };
-    
-    printReceipt('raw-materials', receiptData)
-      .then(success => {
-        if (success) {
-          toast({
-            title: "Receipt printed",
-            description: "Raw material issue receipt has been sent to the printer.",
-          });
-        } else {
-          toast({
-            title: "Print failed",
-            description: "Failed to print receipt. Check printer connection.",
-            variant: "destructive"
-          });
-        }
-      });
+  const resetReceiveForm = () => {
+    setSelectedMaterialId('');
+    setSelectedStaffId('');
+    setWeight('');
+    setUnit('g');
+    setDate(new Date().toISOString().split('T')[0]);
+    setNotes('');
   };
 
-  const handleIssueMaterial = () => {
-    if (!selectedMaterial || !selectedStaff || !weight) {
-      toast({
-        title: "Missing information",
-        description: "Please fill all required fields before issuing material.",
-        variant: "destructive"
-      });
-      return;
-    }
+  // Only names shown in selector
+  const materialNames = useMemo(() => materials.map((m: any) => ({id: m.id, name: m.name})), [materials]);
 
-    // Find the material ID by name
-    const materialObj = materials.find(m => m.name === selectedMaterial);
-    
-    if (!materialObj) {
-      toast({
-        title: "Material not found",
-        description: `Could not find material with name: ${selectedMaterial}`,
-        variant: "destructive"
-      });
-      return;
-    }
-
-    issueMaterialMutation.mutate({
-      materialId: materialObj.id,
-      staffId: parseInt(selectedStaff),
-      quantity: parseFloat(weight),
-      unit: unit,
-      issueDate: issueDate || new Date().toISOString().split('T')[0],
-      notes: notes || undefined
-    });
-  };
-
-  // Handler functions - Finished Products
-  const handleGenerateProductReceipt = () => {
-    if (!selectedStaff || (!productType && !customProductType) || !material || !productWeight) {
-      toast({
-        title: "Missing information",
-        description: "Please fill all required fields before generating a receipt.",
-        variant: "destructive"
-      });
-      return;
-    }
-
-    const staffObj = staff.find((s: any) => s.id.toString() === selectedStaff);
-    
-    if (!staffObj) {
-      toast({
-        title: "Staff not found",
-        description: "Selected staff could not be found.",
-        variant: "destructive"
-      });
-      return;
-    }
-    
-    const materialObj = materials.find((m: any) => m.name === material);
-    if (!materialObj) {
-      toast({
-        title: "Material not found",
-        description: "Selected material could not be found.",
-        variant: "destructive"
-      });
-      return;
-    }
-    
-    const materialName = materialObj.name;
-    const finalProductType = customProductType || productType;
-    
-    const receiptData = {
-      staff: staffObj.name,
-      product: `${materialName} ${finalProductType}`,
-      material: materialName,
-      weight: parseFloat(productWeight),
-      unit: productUnit,
-      date: new Date().toISOString().split('T')[0],
-      notes: qualityNotes
-    };
-
-    printReceipt('finished-product', receiptData)
-      .then(success => {
-        if (success) {
-          toast({
-            title: "Receipt printed",
-            description: "Finished product receipt has been sent to the printer.",
-          });
-        } else {
-          toast({
-            title: "Print failed",
-            description: "Failed to print receipt. Check printer connection.",
-            variant: "destructive"
-          });
-        }
-      });
-  };
-
-  const handleReceiveProduct = () => {
-    if (!selectedStaff || (!productType && !customProductType) || !material || !productWeight) {
-      toast({
-        title: "Missing information",
-        description: "Please fill all required fields before receiving product.",
-        variant: "destructive"
-      });
-      return;
-    }
-    
-    const finalProductType = customProductType || productType;
-    
-    const productData = {
-      name: `${material} ${finalProductType}`,
-      weight: parseFloat(productWeight),
-      unit: productUnit,
-      receivedDate: new Date().toISOString().split('T')[0],
-      staffId: parseInt(selectedStaff)
-    };
-
-    addProductMutation.mutate(productData);
-    
-    handleGenerateProductReceipt();
-  };
-
-  // Initialize dates
-  useEffect(() => {
-    const today = new Date().toISOString().split('T')[0];
-    setIssueDate(today);
-  }, []);
-
-  // Handle tab change
-  const handleTabChange = (value: string) => {
-    setActiveTab(value);
-  };
-  
   return (
     <MainLayout>
       <div className="space-y-6">
@@ -578,111 +195,73 @@ const StaffTransactions = () => {
             <h1 className="text-3xl font-bold tracking-tight">Staff Transactions</h1>
             <p className="text-muted-foreground">Issue raw materials or receive finished products from staff.</p>
           </div>
-          <div className="flex space-x-2">
-            <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
-              <DialogTrigger asChild>
-                <Button className="gap-2">
-                  <Plus className="h-4 w-4" /> 
-                  Add Material
+          <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
+            <DialogTrigger asChild>
+              <Button className="gap-2"><Plus className="h-4 w-4" /> Add Material</Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Add New Material</DialogTitle>
+                <DialogDescription>Enter material name below.</DialogDescription>
+              </DialogHeader>
+              <Input
+                value={newMaterialName}
+                onChange={e => setNewMaterialName(e.target.value)}
+                placeholder="Material name"
+              />
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setIsAddDialogOpen(false)}>Cancel</Button>
+                <Button onClick={() => addMaterialMutation.mutate({name: newMaterialName})} disabled={addMaterialMutation.isPending}>
+                  {addMaterialMutation.isPending ? "Adding..." : "Add"}
                 </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Add New Raw Material</DialogTitle>
-                  <DialogDescription>
-                    Enter the name of the new material to add to your inventory.
-                  </DialogDescription>
-                </DialogHeader>
-                <div className="grid gap-4 py-4">
-                  <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="name" className="text-right">
-                      Name
-                    </Label>
-                    <Input
-                      id="name"
-                      value={newMaterialName}
-                      onChange={(e) => setNewMaterialName(e.target.value)}
-                      className="col-span-3"
-                    />
-                  </div>
-                </div>
-                <DialogFooter>
-                  <Button variant="outline" onClick={() => setIsAddDialogOpen(false)}>
-                    Cancel
-                  </Button>
-                  <Button onClick={handleAddMaterial} disabled={addMaterialMutation.isPending}>
-                    {addMaterialMutation.isPending ? "Adding..." : "Add Material"}
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-          </div>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
-        
-        <div className="flex items-center space-x-2">
-          <div className="relative flex-1">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search materials or products..."
-              className="pl-8"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-          </div>
-        </div>
-        
-        <Tabs defaultValue="issue-material" value={activeTab} onValueChange={handleTabChange}>
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList>
-            <TabsTrigger value="issue-material">Issue to Staff</TabsTrigger>
+            <TabsTrigger value="issue">Issue to Staff</TabsTrigger>
+            <TabsTrigger value="receive">Receive from Staff</TabsTrigger>
             <TabsTrigger value="inventory">Inventory</TabsTrigger>
-            <TabsTrigger value="receive-products">Receive from Staff</TabsTrigger>
             <TabsTrigger value="history">Transaction History</TabsTrigger>
           </TabsList>
           
-          {/* Issue Materials Tab */}
-          <TabsContent value="issue-material" className="pt-4">
+          {/* --- ISSUE TAB --- */}
+          <TabsContent value="issue" className="pt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Issue to Staff</CardTitle>
+                <CardTitle>Issue to Staff</CardTitle>
                 <CardDescription>Assign raw materials to staff members for processing.</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="grid gap-6">
                   <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="material">Material</Label>
-                      <Select value={selectedMaterial} onValueChange={setSelectedMaterial}>
-                        <SelectTrigger id="material">
-                          <SelectValue placeholder="Select material" />
+                    <div>
+                      <Label>Material</Label>
+                      <Select value={selectedMaterialId} onValueChange={setSelectedMaterialId}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select material"/>
                         </SelectTrigger>
                         <SelectContent>
-                          {materialsLoading ? (
-                            <SelectItem value="loading" disabled>Loading materials...</SelectItem>
-                          ) : materialNames.length === 0 ? (
-                            <SelectItem value="none" disabled>No materials available</SelectItem>
-                          ) : (
-                            materialNames.map((name) => (
-                              <SelectItem key={name} value={name}>{name}</SelectItem>
-                            ))
-                          )}
+                          {loadingMaterials ? (<SelectItem value="loading">Loading</SelectItem>)
+                          : materialNames.length === 0 ? (<SelectItem value="none" disabled>No materials</SelectItem>)
+                          : materialNames.map(m => (
+                            <SelectItem key={m.id} value={m.id.toString()}>{m.name}</SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
-                    
-                    <div className="space-y-2">
-                      <Label htmlFor="weight">Weight</Label>
-                      <div className="flex space-x-2">
-                        <Input 
-                          id="weight" 
-                          type="number" 
-                          placeholder="0.0" 
+                    <div>
+                      <Label>Weight</Label>
+                      <div className="flex gap-2">
+                        <Input
+                          type="number"
+                          placeholder="Weight"
                           value={weight}
-                          onChange={(e) => setWeight(e.target.value)}
+                          onChange={e => setWeight(e.target.value)}
                         />
                         <Select value={unit} onValueChange={setUnit}>
-                          <SelectTrigger className="w-20">
-                            <SelectValue />
-                          </SelectTrigger>
+                          <SelectTrigger className="w-20"><SelectValue /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="g">g</SelectItem>
                             <SelectItem value="kg">kg</SelectItem>
@@ -691,120 +270,192 @@ const StaffTransactions = () => {
                       </div>
                     </div>
                   </div>
-                  
                   <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="issue-staff">Staff Member</Label>
-                      <Select value={selectedStaff} onValueChange={setSelectedStaff}>
-                        <SelectTrigger id="issue-staff">
-                          <SelectValue placeholder="Select staff" />
+                    <div>
+                      <Label>Staff Member</Label>
+                      <Select value={selectedStaffId} onValueChange={setSelectedStaffId}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select staff"/>
                         </SelectTrigger>
                         <SelectContent>
-                          {staffLoading ? (
-                            <SelectItem value="loading" disabled>Loading staff...</SelectItem>
-                          ) : staff.length === 0 ? (
-                            <SelectItem value="none" disabled>No staff available</SelectItem>
-                          ) : (
-                            staff.map((member) => (
-                              <SelectItem key={member.id} value={member.id.toString()}>
-                                {member.name}
-                              </SelectItem>
-                            ))
-                          )}
+                          {loadingStaff ? (<SelectItem value="loading">Loading</SelectItem>)
+                          : staff.length === 0 ? (<SelectItem value="none">No staff</SelectItem>)
+                          : staff.map((s: any) => (
+                            <SelectItem key={s.id} value={s.id.toString()}>{s.name}</SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
-                    
-                    <div className="space-y-2">
-                      <Label htmlFor="issueDate">Date of Issue</Label>
-                      <Input 
-                        id="issueDate" 
-                        type="date" 
-                        value={issueDate}
-                        onChange={(e) => setIssueDate(e.target.value)}
+                    <div>
+                      <Label>Date of Issue</Label>
+                      <Input
+                        type="date"
+                        value={date}
+                        onChange={e => setDate(e.target.value)}
                       />
                     </div>
                   </div>
-                  
-                  <div className="space-y-2">
-                    <Label htmlFor="notes">Notes</Label>
-                    <Input 
-                      id="notes" 
-                      placeholder="Add any special instructions or notes" 
+                  <div>
+                    <Label>Notes</Label>
+                    <Input
                       value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
+                      onChange={e => setNotes(e.target.value)}
+                      placeholder="Add any special instructions or notes"
                     />
                   </div>
                 </div>
               </CardContent>
               <CardFooter className="flex justify-between">
                 <Button variant="outline" onClick={resetIssueForm}>Cancel</Button>
-                <div className="flex space-x-2">
-                  <Button 
-                    variant="outline" 
-                    className="gap-1" 
-                    onClick={handleGenerateIssueReceipt}
-                  >
-                    <Printer className="h-4 w-4" /> Generate Receipt
-                  </Button>
-                  <Button 
-                    onClick={handleIssueMaterial}
-                    disabled={issueMaterialMutation.isPending}
-                  >
-                    {issueMaterialMutation.isPending ? "Processing..." : "Issue Material"}
-                  </Button>
-                </div>
+                <Button onClick={() =>
+                  issueMaterialMutation.mutate({
+                    materialId: +selectedMaterialId,
+                    staffId: +selectedStaffId,
+                    weight: parseFloat(weight),
+                    unit,
+                    issueDate: date,
+                    notes: notes || undefined
+                  })} disabled={issueMaterialMutation.isPending}>
+                  {issueMaterialMutation.isPending ? "Processing..." : "Issue Material"}
+                </Button>
               </CardFooter>
             </Card>
           </TabsContent>
           
-          {/* Inventory Tab */}
+          {/* --- RECEIVE TAB --- */}
+          <TabsContent value="receive" className="pt-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>Receive from Staff</CardTitle>
+                <CardDescription>Record products/materials received.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="grid gap-6">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <Label>Material</Label>
+                      <Select value={selectedMaterialId} onValueChange={setSelectedMaterialId}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select material"/>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {loadingMaterials ? (<SelectItem value="loading">Loading</SelectItem>)
+                          : materialNames.length === 0 ? (<SelectItem value="none" disabled>No materials</SelectItem>)
+                          : materialNames.map(m => (
+                            <SelectItem key={m.id} value={m.id.toString()}>{m.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label>Weight</Label>
+                      <div className="flex gap-2">
+                        <Input
+                          type="number"
+                          placeholder="Weight"
+                          value={weight}
+                          onChange={e => setWeight(e.target.value)}
+                        />
+                        <Select value={unit} onValueChange={setUnit}>
+                          <SelectTrigger className="w-20"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="g">g</SelectItem>
+                            <SelectItem value="kg">kg</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <Label>Staff Member</Label>
+                      <Select value={selectedStaffId} onValueChange={setSelectedStaffId}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select staff"/>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {loadingStaff ? (<SelectItem value="loading">Loading</SelectItem>)
+                          : staff.length === 0 ? (<SelectItem value="none">No staff</SelectItem>)
+                          : staff.map((s: any) => (
+                            <SelectItem key={s.id} value={s.id.toString()}>{s.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label>Date of Receive</Label>
+                      <Input
+                        type="date"
+                        value={date}
+                        onChange={e => setDate(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <Label>Notes</Label>
+                    <Input
+                      value={notes}
+                      onChange={e => setNotes(e.target.value)}
+                      placeholder="Add quality notes"
+                    />
+                  </div>
+                </div>
+              </CardContent>
+              <CardFooter className="flex justify-between">
+                <Button variant="outline" onClick={resetReceiveForm}>Cancel</Button>
+                <Button onClick={() => receiveMaterialMutation.mutate({
+                  materialId: +selectedMaterialId,
+                  staffId: +selectedStaffId,
+                  weight: parseFloat(weight),
+                  unit,
+                  receiveDate: date,
+                  notes: notes || undefined
+                })} disabled={receiveMaterialMutation.isPending}>
+                  {receiveMaterialMutation.isPending ? "Processing..." : "Receive Material"}
+                </Button>
+              </CardFooter>
+            </Card>
+          </TabsContent>
+
+          {/* --- INVENTORY TAB --- */}
           <TabsContent value="inventory" className="pt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Inventory</CardTitle>
-                <CardDescription>
-                  All material/batch transactions (issue to staff / receive from staff).
-                </CardDescription>
+                <CardTitle>Inventory</CardTitle>
+                <CardDescription>Track material issues & receipts.</CardDescription>
               </CardHeader>
               <CardContent>
-                {productsLoading ? (
+                {loadingInventory ? (
                   <div className="flex items-center justify-center py-8">
-                    <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-                  </div>
-                ) : productsError ? (
-                  <div className="py-8 text-center text-red-500">
-                    Error loading inventory. Please try again.
-                  </div>
-                ) : filteredProducts.length === 0 ? (
-                  <div className="py-8 text-center text-muted-foreground">
-                    No inventory transactions found.
+                    <Loader2 className="h-8 w-8 animate-spin text-muted-foreground"/>
                   </div>
                 ) : (
                   <div className="rounded-md border">
                     <table className="min-w-full divide-y divide-border">
                       <thead>
                         <tr className="bg-muted/50">
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Product/Ball Name</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Date</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Material</th>
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Weight</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff Name</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Unit</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff</th>
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Action</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border bg-background">
-                        {filteredProducts.map((product: any) => (
-                          <tr key={product.id}>
-                            <td className="px-4 py-3 text-sm">{product.name || product.ball_name || '-'}</td>
-                            <td className="px-4 py-3 text-sm">{product.weight} {product.unit}</td>
-                            <td className="px-4 py-3 text-sm">{product.staff_name ?? 'N/A'}</td>
+                        {inventory.map((txn: any) =>
+                          <tr key={txn.action + txn.id}>
+                            <td className="px-4 py-3 text-sm">{txn.date ? new Date(txn.date).toLocaleDateString() : '-'}</td>
+                            <td className="px-4 py-3 text-sm">{txn.material_name}</td>
+                            <td className="px-4 py-3 text-sm">{txn.weight}</td>
+                            <td className="px-4 py-3 text-sm">{txn.unit}</td>
+                            <td className="px-4 py-3 text-sm">{txn.staff_name ?? 'N/A'}</td>
                             <td className="px-4 py-3 text-sm">
-                              {product.transaction_type === "issue"
-                                ? "Issue"
-                                : "Received"
-                              }
+                              {txn.action === "issue" && "Issue"}
+                              {txn.action === "receive" && "Received"}
                             </td>
                           </tr>
-                        ))}
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -813,190 +464,17 @@ const StaffTransactions = () => {
             </Card>
           </TabsContent>
           
-          {/* Receive from Staff Tab */}
-          <TabsContent value="receive-products" className="pt-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg">Receive from Staff</CardTitle>
-                <CardDescription>Record finished products received from staff.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid gap-6">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="receive-staff">Staff Member</Label>
-                      <Select value={selectedStaff} onValueChange={setSelectedStaff}>
-                        <SelectTrigger id="receive-staff">
-                          <SelectValue placeholder="Select staff" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {staffLoading ? (
-                            <SelectItem value="loading">Loading...</SelectItem>
-                          ) : staffError ? (
-                            <SelectItem value="error">Error loading staff</SelectItem>
-                          ) : staff.length === 0 ? (
-                            <SelectItem value="none">No staff available</SelectItem>
-                          ) : (
-                            staff.map((s: any) => (
-                              <SelectItem key={s.id} value={s.id.toString()}>
-                                {s.name}
-                              </SelectItem>
-                            ))
-                          )}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    
-                    <div className="space-y-2">
-                      <Label htmlFor="productType">Product Type</Label>
-                      {uniqueProductTypes.length > 0 ? (
-                        <div className="grid grid-cols-2 gap-2">
-                          <Select value={productType} onValueChange={setProductType}>
-                            <SelectTrigger id="productType">
-                              <SelectValue placeholder="Select type" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {uniqueProductTypes.map((type) => (
-                                <SelectItem key={type} value={type}>
-                                  {type}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <Input
-                            placeholder="Or enter new type"
-                            value={customProductType}
-                            onChange={(e) => {
-                              setCustomProductType(e.target.value);
-                              if (e.target.value) setProductType('');
-                            }}
-                          />
-                        </div>
-                      ) : (
-                        <Input
-                          id="customProductType"
-                          placeholder="Enter product type (e.g. Ring, Chain, etc.)"
-                          value={customProductType}
-                          onChange={(e) => setCustomProductType(e.target.value)}
-                        />
-                      )}
-                    </div>
-                  </div>
-                  
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="material-used">Raw Material Used</Label>
-                      <Select value={material} onValueChange={setMaterial}>
-                        <SelectTrigger id="material-used">
-                          <SelectValue placeholder="Select raw material" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {materialsLoading ? (
-                            <SelectItem value="loading">Loading...</SelectItem>
-                          ) : materialsError ? (
-                            <SelectItem value="error">Error loading materials</SelectItem>
-                          ) : materialNames.length === 0 ? (
-                            <SelectItem value="none">No materials available</SelectItem>
-                          ) : (
-                            materialNames.map((name: string) => (
-                              <SelectItem key={name} value={name}>
-                                {name}
-                              </SelectItem>
-                            ))
-                          )}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    
-                    <div className="space-y-2">
-                      <Label htmlFor="weight">Weight</Label>
-                      <div className="flex space-x-2">
-                        <Input 
-                          id="weight" 
-                          type="number" 
-                          placeholder="0.0" 
-                          value={productWeight}
-                          onChange={(e) => setProductWeight(e.target.value)}
-                        />
-                        <Select value={productUnit} onValueChange={setProductUnit}>
-                          <SelectTrigger className="w-20">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="g">g</SelectItem>
-                            <SelectItem value="kg">kg</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                  </div>
-                  
-                  <div className="space-y-2">
-                    <Label htmlFor="description">Product Description</Label>
-                    <Input 
-                      id="description" 
-                      placeholder="Brief description of the product" 
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="quality-notes">Quality Notes</Label>
-                    <Input 
-                      id="quality-notes" 
-                      placeholder="Any quality comments or issues" 
-                      value={qualityNotes}
-                      onChange={(e) => setQualityNotes(e.target.value)}
-                    />
-                  </div>
-                </div>
-              </CardContent>
-              <CardFooter className="flex justify-between">
-                <Button variant="outline" onClick={() => setActiveTab('inventory')}>Cancel</Button>
-                <div className="flex space-x-2">
-                  <Button 
-                    variant="outline" 
-                    className="gap-1" 
-                    onClick={handleGenerateProductReceipt}
-                    disabled={addProductMutation.isPending}
-                  >
-                    <Printer className="h-4 w-4" /> Generate Receipt
-                  </Button>
-                  <Button 
-                    onClick={handleReceiveProduct}
-                    disabled={addProductMutation.isPending}
-                  >
-                    {addProductMutation.isPending ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        Processing...
-                      </>
-                    ) : (
-                      <>Receive Product</>
-                    )}
-                  </Button>
-                </div>
-              </CardFooter>
-            </Card>
-          </TabsContent>
-          
-          {/* Transaction History Tab */}
+          {/* --- HISTORY TAB --- */}
           <TabsContent value="history" className="pt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Transaction History</CardTitle>
-                <CardDescription>Complete record of all material and finished product transactions.</CardDescription>
+                <CardTitle>Transaction History</CardTitle>
+                <CardDescription>Record of all issues & receipts. You can delete any transaction below.</CardDescription>
               </CardHeader>
               <CardContent>
-                {/* Combine history from issue and receive */}
-                {productsLoading ? (
+                {loadingInventory ? (
                   <div className="flex items-center justify-center py-8">
-                    <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-                  </div>
-                ) : filteredProducts.length === 0 ? (
-                  <div className="py-8 text-center text-muted-foreground">
-                    No history found.
+                    <Loader2 className="h-8 w-8 animate-spin text-muted-foreground"/>
                   </div>
                 ) : (
                   <div className="rounded-md border">
@@ -1004,33 +482,29 @@ const StaffTransactions = () => {
                       <thead>
                         <tr className="bg-muted/50">
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Date</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Product/Ball Name</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Material</th>
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Weight</th>
-                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff Name</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Unit</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Staff</th>
                           <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Action</th>
                           <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Delete</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border bg-background">
-                        {filteredProducts.map((txn: any) => (
-                          <tr key={txn.id}>
-                            <td className="px-4 py-3 text-sm">{txn.receivedDate ? new Date(txn.receivedDate).toLocaleDateString() : '-'}</td>
-                            <td className="px-4 py-3 text-sm">{txn.name || txn.ball_name || '-'}</td>
-                            <td className="px-4 py-3 text-sm">{txn.weight} {txn.unit}</td>
-                            <td className="px-4 py-3 text-sm">{txn.staff_name ?? "N/A"}</td>
+                        {inventory.map((txn: any) =>
+                          <tr key={txn.action + txn.id}>
+                            <td className="px-4 py-3 text-sm">{txn.date ? new Date(txn.date).toLocaleDateString() : '-'}</td>
+                            <td className="px-4 py-3 text-sm">{txn.material_name}</td>
+                            <td className="px-4 py-3 text-sm">{txn.weight}</td>
+                            <td className="px-4 py-3 text-sm">{txn.unit}</td>
+                            <td className="px-4 py-3 text-sm">{txn.staff_name ?? 'N/A'}</td>
                             <td className="px-4 py-3 text-sm">
-                              {txn.transaction_type === "issue"
-                                ? "Issue"
-                                : "Received"}
+                              {txn.action === "issue" && "Issue"}
+                              {txn.action === "receive" && "Received"}
                             </td>
                             <td className="px-4 py-3 text-right">
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => deleteTransactionMutation.mutate({
-                                  type: txn.transaction_type === "issue" ? "issue" : "receive",
-                                  id: txn.id
-                                })}
+                              <Button variant="ghost" size="icon"
+                                onClick={() => deleteTransactionMutation.mutate({action: txn.action, id: txn.id})}
                                 disabled={deleteTransactionMutation.isPending}
                                 title="Delete Transaction"
                               >
@@ -1038,7 +512,7 @@ const StaffTransactions = () => {
                               </Button>
                             </td>
                           </tr>
-                        ))}
+                        )}
                       </tbody>
                     </table>
                   </div>
