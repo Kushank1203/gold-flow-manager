@@ -1,7 +1,14 @@
 
 import React from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
-import { ArrowDownToLine, ArrowUpFromLine, Home as HomeIcon, ShoppingCart, Users } from 'lucide-react';
+import { 
+  ArrowDownToLine, 
+  ArrowUpFromLine, 
+  Home as HomeIcon, 
+  ShoppingCart, 
+  Users, 
+  ChartLine 
+} from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Link } from 'react-router-dom';
@@ -11,7 +18,7 @@ const Index = () => {
     {
       title: "Dashboard",
       description: "View performance metrics, sales trends, and other key business indicators.",
-      icon: <HomeIcon size={36} className="text-amber-500" />,
+      icon: <ChartLine size={36} className="text-amber-500" />,
       link: "/dashboard"
     },
     {

@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { 
@@ -12,15 +12,52 @@ import {
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
-// Mock data for the chart
-const mockData = [
-  { name: 'Jan', rawMaterials: 4, finishedProducts: 2.4, sales: 2.0 },
-  { name: 'Feb', rawMaterials: 3, finishedProducts: 1.3, sales: 2.2 },
-  { name: 'Mar', rawMaterials: 2, finishedProducts: 9.8, sales: 2.9 },
-  { name: 'Apr', rawMaterials: 2.7, finishedProducts: 3.9, sales: 3.9 },
-  { name: 'May', rawMaterials: 1.8, finishedProducts: 4.3, sales: 5.2 },
-  { name: 'Jun', rawMaterials: 2.5, finishedProducts: 3.8, sales: 4.3 },
-];
+// Types for dashboard data
+interface DashboardData {
+  rawMaterials: {
+    value: number;
+    trend?: { value: string; positive: boolean };
+  };
+  finishedProducts: {
+    value: number;
+    trend?: { value: string; positive: boolean };
+  };
+  sales: {
+    value: number;
+    count: number;
+    trend?: { value: string; positive: boolean };
+  };
+  staff: {
+    value: number;
+    onLeave: number;
+  };
+  chartData: Array<{
+    name: string;
+    rawMaterials: number;
+    finishedProducts: number;
+    sales: number;
+  }>;
+  recentTransactions: Array<{
+    id: number;
+    type: 'raw_material' | 'finished_product' | 'sale';
+    name: string;
+    weight: number;
+    amount?: number;
+    related_entity?: string;
+    date: string;
+  }>;
+  staffActivity: Array<{
+    id: number;
+    name: string;
+    products_created: number;
+    status: string;
+  }>;
+}
+
+interface DashboardOverviewProps {
+  data?: DashboardData;
+  isLoading: boolean;
+}
 
 const StatCard = ({ 
   title, 
@@ -75,7 +112,15 @@ const StatCard = ({
   );
 };
 
-export function DashboardOverview() {
+export function DashboardOverview({ data, isLoading }: DashboardOverviewProps) {
+  const [timeRange, setTimeRange] = useState<string>('30days');
+  
+  const handleTimeRangeChange = (value: string) => {
+    setTimeRange(value);
+    console.log(`Selected time range: ${value}`);
+    // In a real application, we would fetch data for the selected range
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -86,37 +131,32 @@ export function DashboardOverview() {
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <StatCard 
           title="Raw Materials" 
-          value="64.52 grams" 
+          value={isLoading || !data ? "Loading..." : `${data.rawMaterials.value.toFixed(2)} grams`} 
           icon={<ArrowDown />}
-          trend={{
-            value: "12%",
-            positive: true
-          }}
+          trend={isLoading || !data ? undefined : data.rawMaterials.trend}
+          loading={isLoading}
         />
         <StatCard 
           title="Products Created" 
-          value="24.8 grams" 
+          value={isLoading || !data ? "Loading..." : `${data.finishedProducts.value.toFixed(2)} grams`} 
           icon={<ArrowUp />}
-          trend={{
-            value: "8%",
-            positive: true
-          }}
+          trend={isLoading || !data ? undefined : data.finishedProducts.trend}
+          loading={isLoading}
         />
         <StatCard 
           title="Sales" 
-          value="₹248,657" 
+          value={isLoading || !data ? "Loading..." : `₹${data.sales.value.toLocaleString()}`} 
           icon={<ShoppingCart />}
-          description="From 12 transactions"
-          trend={{
-            value: "4%",
-            positive: false
-          }}
+          description={isLoading || !data ? undefined : `From ${data.sales.count} transactions`}
+          trend={isLoading || !data ? undefined : data.sales.trend}
+          loading={isLoading}
         />
         <StatCard 
           title="Staff" 
-          value="8 Active" 
+          value={isLoading || !data ? "Loading..." : `${data.staff.value} Active`} 
           icon={<Users />}
-          description="2 on leave"
+          description={isLoading || !data ? undefined : data.staff.onLeave > 0 ? `${data.staff.onLeave} on leave` : "All staff active"}
+          loading={isLoading}
         />
       </div>
 
@@ -128,10 +168,14 @@ export function DashboardOverview() {
             <TabsTrigger value="revenue">Revenue</TabsTrigger>
           </TabsList>
           
-          <select className="px-2 py-1 text-sm border rounded-md">
-            <option>Last 30 days</option>
-            <option>This quarter</option>
-            <option>This year</option>
+          <select 
+            className="px-2 py-1 text-sm border rounded-md" 
+            value={timeRange}
+            onChange={(e) => handleTimeRangeChange(e.target.value)}
+          >
+            <option value="30days">Last 30 days</option>
+            <option value="quarter">This quarter</option>
+            <option value="year">This year</option>
           </select>
         </div>
         
@@ -141,38 +185,49 @@ export function DashboardOverview() {
               <CardTitle className="text-lg">Operations Summary</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="h-[350px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={mockData}
-                    margin={{ top: 5, right: 30, left: 0, bottom: 5 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                    <YAxis tick={{ fontSize: 12 }} />
-                    <Tooltip />
-                    <Line 
-                      type="monotone" 
-                      dataKey="rawMaterials" 
-                      name="Raw Materials (kg)"
-                      stroke="#1E40AF" 
-                      activeDot={{ r: 8 }} 
-                    />
-                    <Line 
-                      type="monotone" 
-                      dataKey="finishedProducts" 
-                      name="Finished Products (kg)"
-                      stroke="#D4AF37" 
-                    />
-                    <Line 
-                      type="monotone" 
-                      dataKey="sales" 
-                      name="Sales (₹10k)"
-                      stroke="#16A34A" 
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
+              {isLoading ? (
+                <div className="flex items-center justify-center h-[350px]">
+                  <Loader2 className="h-8 w-8 animate-spin" />
+                </div>
+              ) : data?.chartData && data.chartData.length > 0 ? (
+                <div className="h-[350px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                      data={data.chartData}
+                      margin={{ top: 5, right: 30, left: 0, bottom: 5 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+                      <YAxis tick={{ fontSize: 12 }} />
+                      <Tooltip />
+                      <Line 
+                        type="monotone" 
+                        dataKey="rawMaterials" 
+                        name="Raw Materials (kg)"
+                        stroke="#1E40AF" 
+                        activeDot={{ r: 8 }} 
+                      />
+                      <Line 
+                        type="monotone" 
+                        dataKey="finishedProducts" 
+                        name="Finished Products (kg)"
+                        stroke="#D4AF37" 
+                      />
+                      <Line 
+                        type="monotone" 
+                        dataKey="sales" 
+                        name="Sales (₹10k)"
+                        stroke="#16A34A" 
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="flex items-center justify-center h-[350px] flex-col gap-2 text-muted-foreground">
+                  <p>No chart data available</p>
+                  <p className="text-sm">Try selecting a different time range</p>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -184,8 +239,8 @@ export function DashboardOverview() {
             </CardHeader>
             <CardContent className="flex items-center justify-center h-[350px]">
               <div className="flex flex-col items-center text-muted-foreground gap-2">
-                <Loader2 className="h-8 w-8 animate-spin" />
-                <p>Loading inventory data...</p>
+                <p>Inventory data visualization coming soon</p>
+                <p className="text-sm">Check back later for detailed inventory insights</p>
               </div>
             </CardContent>
           </Card>
@@ -198,8 +253,8 @@ export function DashboardOverview() {
             </CardHeader>
             <CardContent className="flex items-center justify-center h-[350px]">
               <div className="flex flex-col items-center text-muted-foreground gap-2">
-                <Loader2 className="h-8 w-8 animate-spin" />
-                <p>Loading revenue data...</p>
+                <p>Revenue analytics coming soon</p>
+                <p className="text-sm">Check back later for detailed revenue insights</p>
               </div>
             </CardContent>
           </Card>
@@ -212,38 +267,45 @@ export function DashboardOverview() {
             <CardTitle className="text-lg">Recent Transactions</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between border-b pb-2">
-                <div>
-                  <p className="font-medium">Raw Material Issue #1047</p>
-                  <p className="text-sm text-muted-foreground">Gold 24K - 15g to Amit</p>
-                </div>
-                <div className="text-right">
-                  <p className="font-medium text-gold">15g</p>
-                  <p className="text-sm text-muted-foreground">10 min ago</p>
-                </div>
+            {isLoading ? (
+              <div className="flex justify-center p-4">
+                <Loader2 className="h-6 w-6 animate-spin" />
               </div>
-              <div className="flex items-center justify-between border-b pb-2">
-                <div>
-                  <p className="font-medium">Product Received #1046</p>
-                  <p className="text-sm text-muted-foreground">Gold Ring 22K from Rohit</p>
-                </div>
-                <div className="text-right">
-                  <p className="font-medium text-gold">8.5g</p>
-                  <p className="text-sm text-muted-foreground">2 hours ago</p>
-                </div>
+            ) : data?.recentTransactions?.length ? (
+              <div className="space-y-4">
+                {data.recentTransactions.map((transaction, index) => (
+                  <div key={transaction.id || index} className="flex items-center justify-between border-b pb-2">
+                    <div>
+                      <p className="font-medium">
+                        {transaction.type === 'raw_material' ? 'Raw Material Issue' : 
+                         transaction.type === 'finished_product' ? 'Product Received' : 'Sale'} #{transaction.id}
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {transaction.name} - {transaction.weight.toFixed(2)}g
+                        {transaction.type === 'raw_material' ? ` to ${transaction.related_entity || 'Staff'}` : 
+                         transaction.type === 'finished_product' ? ` from ${transaction.related_entity || 'Staff'}` : 
+                         ` to ${transaction.related_entity || 'Customer'}`}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className={`font-medium ${transaction.type === 'sale' ? 'text-green-600' : 'text-amber-500'}`}>
+                        {transaction.type === 'sale' ? `₹${transaction.amount?.toLocaleString() || '0'}` : `${transaction.weight.toFixed(2)}g`}
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {new Date(transaction.date).toLocaleString('en-IN', { 
+                          day: 'numeric', 
+                          month: 'short',
+                          hour: '2-digit', 
+                          minute: '2-digit' 
+                        })}
+                      </p>
+                    </div>
+                  </div>
+                ))}
               </div>
-              <div className="flex items-center justify-between border-b pb-2">
-                <div>
-                  <p className="font-medium">Sale #1045</p>
-                  <p className="text-sm text-muted-foreground">Gold Chain 22K to Customer</p>
-                </div>
-                <div className="text-right">
-                  <p className="font-medium text-green-600">₹45,800</p>
-                  <p className="text-sm text-muted-foreground">5 hours ago</p>
-                </div>
-              </div>
-            </div>
+            ) : (
+              <p className="text-center py-4 text-muted-foreground">No recent transactions found.</p>
+            )}
           </CardContent>
         </Card>
         
@@ -252,35 +314,33 @@ export function DashboardOverview() {
             <CardTitle className="text-lg">Staff Activity</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between border-b pb-2">
-                <div>
-                  <p className="font-medium">Amit Kumar</p>
-                  <p className="text-sm text-muted-foreground">Working on order #248</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-medium text-green-600">Active</p>
-                </div>
+            {isLoading ? (
+              <div className="flex justify-center p-4">
+                <Loader2 className="h-6 w-6 animate-spin" />
               </div>
-              <div className="flex items-center justify-between border-b pb-2">
-                <div>
-                  <p className="font-medium">Rohit Sharma</p>
-                  <p className="text-sm text-muted-foreground">Completed 3 items today</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-medium text-green-600">Active</p>
-                </div>
+            ) : data?.staffActivity?.length ? (
+              <div className="space-y-4">
+                {data.staffActivity.map((staff) => (
+                  <div key={staff.id} className="flex items-center justify-between border-b pb-2">
+                    <div>
+                      <p className="font-medium">{staff.name}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {staff.products_created > 0 
+                          ? `Created ${staff.products_created} product${staff.products_created > 1 ? 's' : ''}` 
+                          : 'No recent activity'}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className={`text-sm font-medium ${staff.status === 'on_leave' ? 'text-amber-600' : 'text-green-600'}`}>
+                        {staff.status === 'on_leave' ? 'On Leave' : 'Active'}
+                      </p>
+                    </div>
+                  </div>
+                ))}
               </div>
-              <div className="flex items-center justify-between border-b pb-2">
-                <div>
-                  <p className="font-medium">Priya Singh</p>
-                  <p className="text-sm text-muted-foreground">On leave until 08/04</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-medium text-amber-600">On Leave</p>
-                </div>
-              </div>
-            </div>
+            ) : (
+              <p className="text-center py-4 text-muted-foreground">No staff activity found.</p>
+            )}
           </CardContent>
         </Card>
       </div>
