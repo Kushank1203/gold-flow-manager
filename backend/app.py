@@ -1,4 +1,3 @@
-
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import psycopg2
@@ -29,26 +28,17 @@ def get_db_connection():
 def init_db():
     conn = get_db_connection()
     cur = conn.cursor()
-    # Drop all extra tables to ensure clear schema
-    cur.execute("DROP TABLE IF EXISTS gold_balls, designed_balls, raw_material, finished_product, sale, receipts, customer, staff, materials, material_issuance, receive_product CASCADE;")
-    # New 'materials' table
+    
+    cur.execute("DROP TABLE IF EXISTS gold_balls, designed_balls, raw_material, finished_product, sale, receipts, customer, staff, materials, material_issuance, receive_product, sales CASCADE;")
+    
+    # Materials table
     cur.execute('''
         CREATE TABLE IF NOT EXISTS materials (
             id SERIAL PRIMARY KEY,
             name VARCHAR(100) NOT NULL
         )
     ''')
-    # Customers table
-    cur.execute('''
-        CREATE TABLE IF NOT EXISTS customers (
-            id SERIAL PRIMARY KEY,
-            name VARCHAR(100) NOT NULL,
-            phone VARCHAR(20),
-            email VARCHAR(100),
-            address TEXT,
-            created_date DATE NOT NULL DEFAULT CURRENT_DATE
-        )
-    ''')
+    
     # Staff table
     cur.execute('''
         CREATE TABLE IF NOT EXISTS staff (
@@ -59,7 +49,8 @@ def init_db():
             join_date DATE DEFAULT CURRENT_DATE
         )
     ''')
-    # Material issuance (issue to staff)
+    
+    # Material issuance
     cur.execute('''
         CREATE TABLE IF NOT EXISTS material_issuance (
             id SERIAL PRIMARY KEY,
@@ -71,19 +62,34 @@ def init_db():
             notes TEXT
         )
     ''')
-    # Material receive (from staff)
+    
+    # Receive product - Adding product_name
     cur.execute('''
         CREATE TABLE IF NOT EXISTS receive_product (
             id SERIAL PRIMARY KEY,
             material_id INTEGER REFERENCES materials(id),
             staff_id INTEGER REFERENCES staff(id),
+            product_name VARCHAR(100),
             weight FLOAT NOT NULL,
             unit VARCHAR(10) NOT NULL,
             receive_date DATE NOT NULL,
             notes TEXT
         )
     ''')
-    # Sales table (simplified)
+    
+    # Customers table
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS customers (
+            id SERIAL PRIMARY KEY,
+            name VARCHAR(100) NOT NULL,
+            phone VARCHAR(20),
+            email VARCHAR(100),
+            address TEXT,
+            created_date DATE NOT NULL DEFAULT CURRENT_DATE
+        )
+    ''')
+    
+    # Sales table
     cur.execute('''
         CREATE TABLE IF NOT EXISTS sales (
             id SERIAL PRIMARY KEY,
@@ -91,21 +97,24 @@ def init_db():
             customer_id INTEGER REFERENCES customers(id),
             material_id INTEGER REFERENCES materials(id),
             staff_id INTEGER REFERENCES staff(id),
+            product_name VARCHAR(100),
             weight FLOAT NOT NULL,
             unit VARCHAR(10) NOT NULL,
             amount FLOAT NOT NULL,
             notes TEXT
         )
     ''')
+    
     # Receipts table
     cur.execute('''
         CREATE TABLE IF NOT EXISTS receipts (
             id SERIAL PRIMARY KEY,
-            transaction_type VARCHAR(20) NOT NULL, -- 'issue' or 'receive'
+            transaction_type VARCHAR(20) NOT NULL,
             transaction_id INTEGER NOT NULL,
             created_at TIMESTAMP DEFAULT NOW()
         )
     ''')
+    
     cur.close()
     conn.close()
 
@@ -271,32 +280,32 @@ def receive_material():
     staff_id = data.get('staffId')
     weight = data.get('weight')
     unit = data.get('unit')
+    product_name = data.get('productName')  # New field
     receive_date = data.get('receiveDate', datetime.utcnow().date())
     notes = data.get('notes')
+    
     if not (material_id and staff_id and weight and unit):
         return jsonify({"error": "Missing required fields"}), 400
+        
     conn = get_db_connection()
     cur = conn.cursor(cursor_factory=RealDictCursor)
-    cur.execute("SELECT * FROM materials WHERE id = %s", (material_id,))
-    material = cur.fetchone()
-    if not material:
-        cur.close()
-        conn.close()
-        return jsonify({"error": "Material not found"}), 404
-    cur.execute('''INSERT INTO receive_product (material_id, staff_id, weight, unit, receive_date, notes)
-                VALUES (%s, %s, %s, %s, %s, %s) RETURNING *''',
-                (material_id, staff_id, weight, unit, receive_date, notes))
+    
+    cur.execute('''
+        INSERT INTO receive_product 
+        (material_id, staff_id, product_name, weight, unit, receive_date, notes)
+        VALUES (%s, %s, %s, %s, %s, %s, %s) 
+        RETURNING *
+    ''', (material_id, staff_id, product_name, weight, unit, receive_date, notes))
+    
     received = cur.fetchone()
     
     # Create receipt
     cur.execute("INSERT INTO receipts (transaction_type, transaction_id) VALUES ('receive', %s) RETURNING id", (received['id'],))
     receipt = cur.fetchone()
-
+    received['receipt_id'] = receipt['id']
+    
     cur.close()
     conn.close()
-    
-    # Add receipt id to the response
-    received['receipt_id'] = receipt['id'] if receipt else None
     return jsonify(received), 201
 
 @app.route('/api/materials/receive/<int:receive_id>', methods=['DELETE'])
@@ -420,6 +429,78 @@ def delete_customer(customer_id):
         return jsonify({'error': 'Customer not found'}), 404
         
     return jsonify({'message': 'Customer deleted successfully'})
+
+# Add endpoint to fetch products for sales
+@app.route('/api/finished-products', methods=['GET'])
+def get_finished_products():
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    # Fetch all received products with their material names
+    cur.execute('''
+        SELECT 
+            rp.id,
+            CASE 
+                WHEN rp.product_name IS NOT NULL 
+                THEN CONCAT(m.name, ' ', rp.product_name)
+                ELSE m.name
+            END as name,
+            rp.weight,
+            rp.unit
+        FROM receive_product rp
+        JOIN materials m ON rp.material_id = m.id
+        ORDER BY rp.receive_date DESC
+    ''')
+    
+    products = cur.fetchall()
+    cur.close()
+    conn.close()
+    return jsonify(products)
+
+# Add endpoint to fetch sales history
+@app.route('/api/sales/history', methods=['GET'])
+def get_sales_history():
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    cur.execute('''
+        SELECT 
+            s.id,
+            c.name as customer_name,
+            CASE 
+                WHEN s.product_name IS NOT NULL 
+                THEN CONCAT(m.name, ' ', s.product_name)
+                ELSE m.name
+            END as product_name,
+            s.weight,
+            s.unit,
+            s.amount,
+            s.sale_date,
+            s.notes
+        FROM sales s
+        JOIN customers c ON s.customer_id = c.id
+        JOIN materials m ON s.material_id = m.id
+        ORDER BY s.sale_date DESC
+    ''')
+    
+    history = cur.fetchall()
+    cur.close()
+    conn.close()
+    return jsonify(history)
+
+# Add endpoint to delete sale
+@app.route('/api/sales/<int:sale_id>', methods=['DELETE'])
+def delete_sale(sale_id):
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM sales WHERE id = %s", (sale_id,))
+    deleted = cur.rowcount > 0
+    cur.close()
+    conn.close()
+    
+    if not deleted:
+        return jsonify({"error": "Sale not found"}), 404
+    return jsonify({"message": "Sale deleted successfully"})
 
 # healthcheck route
 @app.route('/api/health', methods=['GET'])

@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -9,6 +8,8 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { generateSalesReceipt2, printReceipt } from '@/utils/printUtils';
+import { Trash2 } from 'lucide-react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 interface Product {
   id: string;
@@ -17,7 +18,21 @@ interface Product {
   unit: string;
 }
 
-const SalePage: React.FC = () => {
+const fetchSalesHistory = async () => {
+  const response = await fetch('http://localhost:5000/api/sales/history');
+  if (!response.ok) throw new Error('Failed to fetch sales history');
+  return response.json();
+};
+
+const deleteSale = async (id: number) => {
+  const response = await fetch(`http://localhost:5000/api/sales/${id}`, {
+    method: 'DELETE'
+  });
+  if (!response.ok) throw new Error('Failed to delete sale');
+  return response.json();
+};
+
+const SalePage = () => {
   const [products, setProducts] = useState<Product[]>([]);
   const [customer, setCustomer] = useState<string>('');
   const [selectedProduct, setSelectedProduct] = useState<string>('');
@@ -164,6 +179,28 @@ const SalePage: React.FC = () => {
     }
   };
 
+  const queryClient = useQueryClient();
+  
+  const { data: salesHistory = [], isLoading: loadingSalesHistory } = useQuery({
+    queryKey: ['sales-history'],
+    queryFn: fetchSalesHistory
+  });
+
+  const deleteSaleMutation = useMutation({
+    mutationFn: deleteSale,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sales-history'] });
+      toast({ title: "Success", description: "Sale deleted successfully" });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to delete sale",
+        variant: "destructive"
+      });
+    }
+  });
+
   return (
     <MainLayout>
       <div className="space-y-6">
@@ -304,6 +341,58 @@ const SalePage: React.FC = () => {
               {isLoading ? "Processing..." : "Process Sale"}
             </Button>
           </CardFooter>
+        </Card>
+
+        {/* Sales History */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Sales History</CardTitle>
+            <CardDescription>Track all sales transactions</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {loadingSalesHistory ? (
+              <div className="flex items-center justify-center py-8">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900" />
+              </div>
+            ) : (
+              <div className="rounded-md border">
+                <table className="min-w-full divide-y divide-border">
+                  <thead>
+                    <tr className="bg-muted/50">
+                      <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Date</th>
+                      <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Customer</th>
+                      <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Product</th>
+                      <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Weight</th>
+                      <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">Total Gold</th>
+                      <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border bg-background">
+                    {salesHistory.map((sale: any) => (
+                      <tr key={sale.id}>
+                        <td className="px-4 py-3 text-sm">{new Date(sale.sale_date).toLocaleDateString()}</td>
+                        <td className="px-4 py-3 text-sm">{sale.customer_name}</td>
+                        <td className="px-4 py-3 text-sm">{sale.product_name}</td>
+                        <td className="px-4 py-3 text-sm">{sale.weight} {sale.unit}</td>
+                        <td className="px-4 py-3 text-sm">{sale.amount}</td>
+                        <td className="px-4 py-3 text-right">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => deleteSaleMutation.mutate(sale.id)}
+                            disabled={deleteSaleMutation.isPending}
+                            title="Delete Sale"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
         </Card>
       </div>
     </MainLayout>

@@ -1,4 +1,3 @@
-
 import React, { useState, useMemo } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -87,7 +86,6 @@ const StaffTransactions = () => {
   const {toast} = useToast();
   const queryClient = useQueryClient();
 
-  // Query hooks
   const { data: materials = [], isLoading: loadingMaterials } = useQuery({
     queryKey: ['materials'],
     queryFn: fetchMaterials
@@ -101,11 +99,10 @@ const StaffTransactions = () => {
     queryFn: fetchInventory
   });
 
-  // Add Material dialog
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [newMaterialName, setNewMaterialName] = useState('');
+  const [productName, setProductName] = useState('');
 
-  // Issue/Receive states
   const [selectedMaterialId, setSelectedMaterialId] = useState('');
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [weight, setWeight] = useState('');
@@ -113,10 +110,8 @@ const StaffTransactions = () => {
   const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState('');
 
-  // Tab
   const [activeTab, setActiveTab] = useState('issue');
 
-  // Mutations
   const addMaterialMutation = useMutation({
     mutationFn: addMaterial,
     onSuccess: () => {
@@ -135,13 +130,14 @@ const StaffTransactions = () => {
     onSuccess: (data) => {
       queryClient.invalidateQueries({queryKey: ['inventory']});
       
-      // Print receipt if receipt_id is present
       if (data.receipt_id) {
-        // Find material and staff names for the receipt
         const material = materials.find((m: any) => m.id === data.material_id);
         const staffMember = staff.find((s: any) => s.id === data.staff_id);
         
-        // Generate receipt data
+        const productDisplay = data.product_name 
+          ? `${material?.name || 'Unknown'} ${data.product_name}`
+          : material?.name || 'Unknown';
+        
         const receiptData = generateRawMaterialsReceipt(
           staffMember?.name || 'Unknown',
           material?.name || 'Unknown',
@@ -151,7 +147,6 @@ const StaffTransactions = () => {
           data.notes
         );
         
-        // Save receipt data for printing
         setCurrentReceipt({
           type: 'issue',
           data: receiptData
@@ -173,16 +168,17 @@ const StaffTransactions = () => {
     onSuccess: (data) => {
       queryClient.invalidateQueries({queryKey: ['inventory']});
       
-      // Print receipt if receipt_id is present
       if (data.receipt_id) {
-        // Find material and staff names for the receipt
         const material = materials.find((m: any) => m.id === data.material_id);
         const staffMember = staff.find((s: any) => s.id === data.staff_id);
         
-        // Generate receipt data
+        const productDisplay = data.product_name 
+          ? `${material?.name || 'Unknown'} ${data.product_name}`
+          : material?.name || 'Unknown';
+        
         const receiptData = generateFinishedProductReceipt({
           staff: staffMember?.name || 'Unknown',
-          product: material?.name || 'Unknown',
+          product: productDisplay,
           material: material?.name || 'Unknown',
           weight: data.weight,
           unit: data.unit,
@@ -190,7 +186,6 @@ const StaffTransactions = () => {
           notes: data.notes
         });
         
-        // Save receipt data for printing
         setCurrentReceipt({
           type: 'receive',
           data: receiptData
@@ -218,13 +213,11 @@ const StaffTransactions = () => {
     }
   });
 
-  // Receipt state for printing
   const [currentReceipt, setCurrentReceipt] = useState<{
     type: 'issue' | 'receive',
     data: any
   } | null>(null);
 
-  // Print receipt
   const handlePrintReceipt = async () => {
     if (!currentReceipt) return;
     
@@ -256,7 +249,6 @@ const StaffTransactions = () => {
     }
   };
 
-  // Form reset
   const resetIssueForm = () => {
     setSelectedMaterialId('');
     setSelectedStaffId('');
@@ -274,7 +266,6 @@ const StaffTransactions = () => {
     setNotes('');
   };
 
-  // Only names shown in selector
   const materialNames = useMemo(() => materials.map((m: any) => ({id: m.id, name: m.name})), [materials]);
 
   return (
@@ -309,7 +300,6 @@ const StaffTransactions = () => {
           </Dialog>
         </div>
         
-        {/* Receipt Print Button */}
         {currentReceipt && (
           <div className="mb-4">
             <Card className="bg-muted/30 border-dashed">
@@ -338,7 +328,6 @@ const StaffTransactions = () => {
             <TabsTrigger value="history">Transaction History</TabsTrigger>
           </TabsList>
           
-          {/* --- ISSUE TAB --- */}
           <TabsContent value="issue" className="pt-4">
             <Card>
               <CardHeader>
@@ -434,7 +423,6 @@ const StaffTransactions = () => {
             </Card>
           </TabsContent>
           
-          {/* --- RECEIVE TAB --- */}
           <TabsContent value="receive" className="pt-4">
             <Card>
               <CardHeader>
@@ -504,6 +492,14 @@ const StaffTransactions = () => {
                     </div>
                   </div>
                   <div>
+                    <Label>Product Name (Optional)</Label>
+                    <Input
+                      value={productName}
+                      onChange={e => setProductName(e.target.value)}
+                      placeholder="Enter product name or design"
+                    />
+                  </div>
+                  <div>
                     <Label>Notes</Label>
                     <Input
                       value={notes}
@@ -518,6 +514,7 @@ const StaffTransactions = () => {
                 <Button onClick={() => receiveMaterialMutation.mutate({
                   materialId: +selectedMaterialId,
                   staffId: +selectedStaffId,
+                  productName: productName || undefined,
                   weight: parseFloat(weight),
                   unit,
                   receiveDate: date,
@@ -528,8 +525,7 @@ const StaffTransactions = () => {
               </CardFooter>
             </Card>
           </TabsContent>
-
-          {/* --- INVENTORY TAB --- */}
+          
           <TabsContent value="inventory" className="pt-4">
             <Card>
               <CardHeader>
@@ -576,7 +572,6 @@ const StaffTransactions = () => {
             </Card>
           </TabsContent>
           
-          {/* --- HISTORY TAB --- */}
           <TabsContent value="history" className="pt-4">
             <Card>
               <CardHeader>

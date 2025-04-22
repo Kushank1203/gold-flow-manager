@@ -1,4 +1,3 @@
-
 // This file is a mock implementation of printing functionality
 // In a real application, this would connect to an actual printer or PDF generation service
 
@@ -7,7 +6,12 @@ export type ReceiptType =
   | 'finished-product' 
   | 'sale' 
   | 'issue' 
-  | 'receive';
+  | 'receive'
+  | 'gold-balls'
+  | 'gold-balls-issue'
+  | 'designed-balls'
+  | 'designed-balls-issue'
+  | 'mala';
 
 /**
  * Generic print receipt function
