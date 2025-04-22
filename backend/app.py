@@ -29,91 +29,95 @@ def init_db():
     conn = get_db_connection()
     cur = conn.cursor()
     
-    cur.execute("DROP TABLE IF EXISTS gold_balls, designed_balls, raw_material, finished_product, sale, receipts, customer, staff, materials, material_issuance, receive_product, sales CASCADE;")
+    # Check if tables exist before creating them
+    cur.execute("SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'materials')")
+    tables_exist = cur.fetchone()[0]
     
-    # Materials table
-    cur.execute('''
-        CREATE TABLE IF NOT EXISTS materials (
-            id SERIAL PRIMARY KEY,
-            name VARCHAR(100) NOT NULL
-        )
-    ''')
-    
-    # Staff table
-    cur.execute('''
-        CREATE TABLE IF NOT EXISTS staff (
-            id SERIAL PRIMARY KEY,
-            name VARCHAR(100) NOT NULL,
-            position VARCHAR(100),
-            phone VARCHAR(20),
-            join_date DATE DEFAULT CURRENT_DATE
-        )
-    ''')
-    
-    # Material issuance
-    cur.execute('''
-        CREATE TABLE IF NOT EXISTS material_issuance (
-            id SERIAL PRIMARY KEY,
-            material_id INTEGER REFERENCES materials(id),
-            staff_id INTEGER REFERENCES staff(id),
-            weight FLOAT NOT NULL,
-            unit VARCHAR(10) NOT NULL,
-            issue_date DATE NOT NULL,
-            notes TEXT
-        )
-    ''')
-    
-    # Receive product - Adding product_name
-    cur.execute('''
-        CREATE TABLE IF NOT EXISTS receive_product (
-            id SERIAL PRIMARY KEY,
-            material_id INTEGER REFERENCES materials(id),
-            staff_id INTEGER REFERENCES staff(id),
-            product_name VARCHAR(100),
-            weight FLOAT NOT NULL,
-            unit VARCHAR(10) NOT NULL,
-            receive_date DATE NOT NULL,
-            notes TEXT
-        )
-    ''')
-    
-    # Customers table
-    cur.execute('''
-        CREATE TABLE IF NOT EXISTS customers (
-            id SERIAL PRIMARY KEY,
-            name VARCHAR(100) NOT NULL,
-            phone VARCHAR(20),
-            email VARCHAR(100),
-            address TEXT,
-            created_date DATE NOT NULL DEFAULT CURRENT_DATE
-        )
-    ''')
-    
-    # Sales table
-    cur.execute('''
-        CREATE TABLE IF NOT EXISTS sales (
-            id SERIAL PRIMARY KEY,
-            sale_date DATE NOT NULL,
-            customer_id INTEGER REFERENCES customers(id),
-            material_id INTEGER REFERENCES materials(id),
-            staff_id INTEGER REFERENCES staff(id),
-            product_name VARCHAR(100),
-            weight FLOAT NOT NULL,
-            unit VARCHAR(10) NOT NULL,
-            amount FLOAT NOT NULL,
-            notes TEXT
-        )
-    ''')
-    
-    # Receipts table
-    cur.execute('''
-        CREATE TABLE IF NOT EXISTS receipts (
-            id SERIAL PRIMARY KEY,
-            transaction_type VARCHAR(20) NOT NULL,
-            transaction_id INTEGER NOT NULL,
-            created_at TIMESTAMP DEFAULT NOW()
-        )
-    ''')
+    if not tables_exist:
+        # Create tables only if they don't exist
+        # Materials table
+        cur.execute('''
+            CREATE TABLE IF NOT EXISTS materials (
+                id SERIAL PRIMARY KEY,
+                name VARCHAR(100) NOT NULL
+            )
+        ''')
+        
+        # Staff table
+        cur.execute('''
+            CREATE TABLE IF NOT EXISTS staff (
+                id SERIAL PRIMARY KEY,
+                name VARCHAR(100) NOT NULL,
+                position VARCHAR(100),
+                phone VARCHAR(20),
+                join_date DATE DEFAULT CURRENT_DATE
+            )
+        ''')
+        
+        # Material issuance
+        cur.execute('''
+            CREATE TABLE IF NOT EXISTS material_issuance (
+                id SERIAL PRIMARY KEY,
+                material_id INTEGER REFERENCES materials(id),
+                staff_id INTEGER REFERENCES staff(id),
+                weight FLOAT NOT NULL,
+                unit VARCHAR(10) NOT NULL,
+                issue_date DATE NOT NULL,
+                notes TEXT
+            )
+        ''')
+        
+        # Receive product - Adding product_name
+        cur.execute('''
+            CREATE TABLE IF NOT EXISTS receive_product (
+                id SERIAL PRIMARY KEY,
+                material_id INTEGER REFERENCES materials(id),
+                staff_id INTEGER REFERENCES staff(id),
+                product_name VARCHAR(100),
+                weight FLOAT NOT NULL,
+                unit VARCHAR(10) NOT NULL,
+                receive_date DATE NOT NULL,
+                notes TEXT
+            )
+        ''')
+        
+        # Customers table
+        cur.execute('''
+            CREATE TABLE IF NOT EXISTS customers (
+                id SERIAL PRIMARY KEY,
+                name VARCHAR(100) NOT NULL,
+                phone VARCHAR(20),
+                email VARCHAR(100),
+                address TEXT,
+                created_date DATE NOT NULL DEFAULT CURRENT_DATE
+            )
+        ''')
+        
+        # Sales table
+        cur.execute('''
+            CREATE TABLE IF NOT EXISTS sales (
+                id SERIAL PRIMARY KEY,
+                sale_date DATE NOT NULL,
+                customer_id INTEGER REFERENCES customers(id),
+                material_id INTEGER REFERENCES materials(id),
+                staff_id INTEGER REFERENCES staff(id),
+                product_name VARCHAR(100),
+                weight FLOAT NOT NULL,
+                unit VARCHAR(10) NOT NULL,
+                amount FLOAT NOT NULL,
+                notes TEXT
+            )
+        ''')
+        
+        # Receipts table
+        cur.execute('''
+            CREATE TABLE IF NOT EXISTS receipts (
+                id SERIAL PRIMARY KEY,
+                transaction_type VARCHAR(20) NOT NULL,
+                transaction_id INTEGER NOT NULL,
+                created_at TIMESTAMP DEFAULT NOW()
+            )
+        ''')
     
     cur.close()
     conn.close()
@@ -457,51 +461,6 @@ def get_finished_products():
     conn.close()
     return jsonify(products)
 
-# Add endpoint to fetch sales history
-@app.route('/api/sales/history', methods=['GET'])
-def get_sales_history():
-    conn = get_db_connection()
-    cur = conn.cursor(cursor_factory=RealDictCursor)
-    
-    cur.execute('''
-        SELECT 
-            s.id,
-            c.name as customer_name,
-            CASE 
-                WHEN s.product_name IS NOT NULL 
-                THEN CONCAT(m.name, ' ', s.product_name)
-                ELSE m.name
-            END as product_name,
-            s.weight,
-            s.unit,
-            s.amount,
-            s.sale_date,
-            s.notes
-        FROM sales s
-        JOIN customers c ON s.customer_id = c.id
-        JOIN materials m ON s.material_id = m.id
-        ORDER BY s.sale_date DESC
-    ''')
-    
-    history = cur.fetchall()
-    cur.close()
-    conn.close()
-    return jsonify(history)
-
-# Add endpoint to delete sale
-@app.route('/api/sales/<int:sale_id>', methods=['DELETE'])
-def delete_sale(sale_id):
-    conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("DELETE FROM sales WHERE id = %s", (sale_id,))
-    deleted = cur.rowcount > 0
-    cur.close()
-    conn.close()
-    
-    if not deleted:
-        return jsonify({"error": "Sale not found"}), 404
-    return jsonify({"message": "Sale deleted successfully"})
-
 # Add sales API endpoint
 @app.route('/api/sales', methods=['POST'])
 def add_sale():
@@ -570,6 +529,51 @@ def add_sale():
     sale['receipt_id'] = receipt['id'] if receipt else None
     
     return jsonify(sale), 201
+
+# Add endpoint to fetch sales history
+@app.route('/api/sales/history', methods=['GET'])
+def get_sales_history():
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    cur.execute('''
+        SELECT 
+            s.id,
+            c.name as customer_name,
+            CASE 
+                WHEN s.product_name IS NOT NULL 
+                THEN s.product_name
+                ELSE m.name
+            END as product_name,
+            s.weight,
+            s.unit,
+            s.amount,
+            s.sale_date,
+            s.notes
+        FROM sales s
+        JOIN customers c ON s.customer_id = c.id
+        JOIN materials m ON s.material_id = m.id
+        ORDER BY s.sale_date DESC
+    ''')
+    
+    history = cur.fetchall()
+    cur.close()
+    conn.close()
+    return jsonify(history)
+
+# Add endpoint to delete sale
+@app.route('/api/sales/<int:sale_id>', methods=['DELETE'])
+def delete_sale(sale_id):
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM sales WHERE id = %s", (sale_id,))
+    deleted = cur.rowcount > 0
+    cur.close()
+    conn.close()
+    
+    if not deleted:
+        return jsonify({"error": "Sale not found"}), 404
+    return jsonify({"message": "Sale deleted successfully"})
 
 # healthcheck route
 @app.route('/api/health', methods=['GET'])

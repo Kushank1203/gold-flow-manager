@@ -11,7 +11,6 @@ import { useToast } from '@/hooks/use-toast';
 import { generateSalesReceipt2, printReceipt } from '@/utils/printUtils';
 import { Trash2, Printer } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 interface Product {
   id: string;
@@ -144,6 +143,8 @@ const SalePage = () => {
         notes
       };
 
+      console.log("Sending sale data:", JSON.stringify(saleData));
+
       // Submit sale to API
       const response = await fetch('http://localhost:5000/api/sales', {
         method: 'POST',
@@ -154,7 +155,8 @@ const SalePage = () => {
       });
 
       if (!response.ok) {
-        throw new Error('Failed to process sale');
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to process sale');
       }
 
       const result = await response.json();
@@ -192,11 +194,11 @@ const SalePage = () => {
       // Refresh sales history data
       queryClient.invalidateQueries({ queryKey: ['sales-history'] });
 
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error processing sale:', error);
       toast({
         title: "Error",
-        description: "Failed to process sale. Please try again.",
+        description: error.message || "Failed to process sale. Please try again.",
         variant: "destructive"
       });
     } finally {
@@ -285,16 +287,8 @@ const SalePage = () => {
                           </SelectItem>
                         ))
                       )}
-                      <SelectItem value="new">+ Add new customer</SelectItem>
                     </SelectContent>
                   </Select>
-                  {customer === "new" && (
-                    <Input 
-                      className="mt-2"
-                      placeholder="Enter new customer name"
-                      onChange={(e) => setCustomer(e.target.value)}
-                    />
-                  )}
                 </div>
 
                 <div className="space-y-2">
