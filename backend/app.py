@@ -502,6 +502,75 @@ def delete_sale(sale_id):
         return jsonify({"error": "Sale not found"}), 404
     return jsonify({"message": "Sale deleted successfully"})
 
+# Add sales API endpoint
+@app.route('/api/sales', methods=['POST'])
+def add_sale():
+    data = request.json
+    customer = data.get('customer')
+    product_id = data.get('productId')
+    weight = data.get('weight')
+    unit = data.get('unit')
+    amount = data.get('amount')
+    payment_method = data.get('paymentMethod')
+    date = data.get('date')
+    notes = data.get('notes')
+    
+    if not (customer and product_id and weight and amount):
+        return jsonify({"error": "Missing required fields"}), 400
+    
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    # Check if customer exists or create a new one
+    cur.execute("SELECT id FROM customers WHERE name = %s", (customer,))
+    customer_record = cur.fetchone()
+    
+    if customer_record:
+        customer_id = customer_record['id']
+    else:
+        cur.execute("INSERT INTO customers (name, created_date) VALUES (%s, CURRENT_DATE) RETURNING id", (customer,))
+        customer_id = cur.fetchone()['id']
+    
+    # Get product details and material_id
+    cur.execute("SELECT * FROM receive_product WHERE id = %s", (product_id,))
+    product = cur.fetchone()
+    if not product:
+        cur.close()
+        conn.close()
+        return jsonify({"error": f"Product not found (ID {product_id})"}), 404
+    
+    material_id = product['material_id']
+    
+    # For staff_id, just use the first staff member (or modify to take staff_id from frontend)
+    cur.execute("SELECT id FROM staff ORDER BY id LIMIT 1")
+    staff_record = cur.fetchone()
+    staff_id = staff_record['id'] if staff_record else 1  # Default to 1 if no staff exists
+    
+    # Use product_name from receive_product if available, otherwise use null
+    product_name = product['product_name']
+    
+    # Insert the sale
+    cur.execute('''
+        INSERT INTO sales 
+        (sale_date, customer_id, material_id, staff_id, product_name, weight, unit, amount, notes)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        RETURNING *
+    ''', (date, customer_id, material_id, staff_id, product_name, weight, unit, amount, notes))
+    
+    sale = cur.fetchone()
+    
+    # Create receipt for the sale
+    cur.execute("INSERT INTO receipts (transaction_type, transaction_id) VALUES ('sale', %s) RETURNING id", (sale['id'],))
+    receipt = cur.fetchone()
+    
+    cur.close()
+    conn.close()
+    
+    # Add receipt id to the response
+    sale['receipt_id'] = receipt['id'] if receipt else None
+    
+    return jsonify(sale), 201
+
 # healthcheck route
 @app.route('/api/health', methods=['GET'])
 def health_check():

@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -8,8 +9,9 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { generateSalesReceipt2, printReceipt } from '@/utils/printUtils';
-import { Trash2 } from 'lucide-react';
+import { Trash2, Printer } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 interface Product {
   id: string;
@@ -18,9 +20,20 @@ interface Product {
   unit: string;
 }
 
+interface Customer {
+  id: number;
+  name: string;
+}
+
 const fetchSalesHistory = async () => {
   const response = await fetch('http://localhost:5000/api/sales/history');
   if (!response.ok) throw new Error('Failed to fetch sales history');
+  return response.json();
+};
+
+const fetchCustomers = async () => {
+  const response = await fetch('http://localhost:5000/api/customers');
+  if (!response.ok) throw new Error('Failed to fetch customers');
   return response.json();
 };
 
@@ -46,6 +59,13 @@ const SalePage = () => {
   const [notes, setNotes] = useState<string>('');
 
   const { toast } = useToast();
+  const queryClient = useQueryClient();
+
+  // Fetch customers data
+  const { data: customers = [], isLoading: loadingCustomers } = useQuery({
+    queryKey: ['customers'],
+    queryFn: fetchCustomers
+  });
 
   // Calculate total whenever weight or rate changes
   useEffect(() => {
@@ -137,6 +157,8 @@ const SalePage = () => {
         throw new Error('Failed to process sale');
       }
 
+      const result = await response.json();
+
       // Print receipt
       await printReceipt('sale', generateSalesReceipt2({
         customer,
@@ -167,6 +189,9 @@ const SalePage = () => {
       const today = new Date().toISOString().split('T')[0];
       setDate(today);
 
+      // Refresh sales history data
+      queryClient.invalidateQueries({ queryKey: ['sales-history'] });
+
     } catch (error) {
       console.error('Error processing sale:', error);
       toast({
@@ -178,8 +203,6 @@ const SalePage = () => {
       setIsLoading(false);
     }
   };
-
-  const queryClient = useQueryClient();
   
   const { data: salesHistory = [], isLoading: loadingSalesHistory } = useQuery({
     queryKey: ['sales-history'],
@@ -201,6 +224,33 @@ const SalePage = () => {
     }
   });
 
+  const printSaleReceipt = async (sale: any) => {
+    try {
+      await printReceipt('sale', generateSalesReceipt2({
+        customer: sale.customer_name,
+        product: sale.product_name,
+        weight: sale.weight,
+        unit: sale.unit,
+        rate: sale.amount / sale.weight, // Calculate rate from total and weight
+        total: sale.amount,
+        paymentMethod: 'Gold', // Default since we don't store this in history
+        date: new Date(sale.sale_date).toISOString().split('T')[0],
+        notes: sale.notes || ''
+      }));
+      
+      toast({
+        title: "Success",
+        description: "Receipt printed successfully.",
+      });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to print receipt.",
+        variant: "destructive"
+      });
+    }
+  };
+
   return (
     <MainLayout>
       <div className="space-y-6">
@@ -219,12 +269,32 @@ const SalePage = () => {
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="customer">Customer Name</Label>
-                  <Input 
-                    id="customer" 
-                    value={customer} 
-                    onChange={(e) => setCustomer(e.target.value)} 
-                    placeholder="Enter customer name"
-                  />
+                  <Select value={customer} onValueChange={setCustomer}>
+                    <SelectTrigger id="customer">
+                      <SelectValue placeholder="Select customer" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {loadingCustomers ? (
+                        <SelectItem value="loading" disabled>Loading customers...</SelectItem>
+                      ) : customers.length === 0 ? (
+                        <SelectItem value="none" disabled>No customers available</SelectItem>
+                      ) : (
+                        customers.map((customer: Customer) => (
+                          <SelectItem key={customer.id} value={customer.name}>
+                            {customer.name}
+                          </SelectItem>
+                        ))
+                      )}
+                      <SelectItem value="new">+ Add new customer</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {customer === "new" && (
+                    <Input 
+                      className="mt-2"
+                      placeholder="Enter new customer name"
+                      onChange={(e) => setCustomer(e.target.value)}
+                    />
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -376,18 +446,35 @@ const SalePage = () => {
                         <td className="px-4 py-3 text-sm">{sale.weight} {sale.unit}</td>
                         <td className="px-4 py-3 text-sm">{sale.amount}</td>
                         <td className="px-4 py-3 text-right">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => deleteSaleMutation.mutate(sale.id)}
-                            disabled={deleteSaleMutation.isPending}
-                            title="Delete Sale"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          <div className="flex justify-end space-x-2">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => printSaleReceipt(sale)}
+                              title="Print Receipt"
+                            >
+                              <Printer className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => deleteSaleMutation.mutate(sale.id)}
+                              disabled={deleteSaleMutation.isPending}
+                              title="Delete Sale"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     ))}
+                    {salesHistory.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                          No sales recorded yet.
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
