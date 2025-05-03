@@ -1,4 +1,3 @@
-
 import React from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { 
@@ -54,6 +53,7 @@ const Index = () => {
   ];
 
   return (
+    
     <MainLayout>
       <div className="flex flex-col items-center justify-center h-[30vh] mb-12">
         <div className="flex items-center gap-3 text-4xl font-bold">
